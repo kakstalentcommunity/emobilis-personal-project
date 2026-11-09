@@ -1,7 +1,7 @@
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from django.http import JsonResponse
 from django.conf import settings
 from django.db import transaction
@@ -18,7 +18,7 @@ from core.json import json_body, json_error, json_ok
 from tables.models import DiningTable, TableSession
 from .models import Order
 from .services import session_total, estimated_wait, change_status, close_session, place_order
-from .models import Payment
+from .models import Payment, CustomerFeedback
 from accounts.models import Restaurant
 from accounts.models import Customer
 from .daraja import start_stk_push
@@ -74,6 +74,29 @@ def create_order(request,qr_code):
         order=place_order(session,data.get('items'),data.get('note',''))
     except ValueError as error:return json_error(error)
     return json_ok({'order':_order_dict(order),'wait_minutes':estimated_wait(session)},201)
+
+@require_POST
+def submit_feedback(request,qr_code):
+    table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
+    session=TableSession.objects.filter(table=table).order_by('-opened_at').first()
+    if not session:return json_error(ValueError('Place an order before sending feedback.'))
+    try:
+        data=json_body(request);kind=str(data.get('feedback_type','comment'));message=str(data.get('message','')).strip()
+        if kind not in {'comment','complaint','praise'}:raise ValueError('Choose a valid feedback type.')
+        if not message or len(message)>1200:raise ValueError('Feedback must be between 1 and 1200 characters.')
+        feedback=CustomerFeedback.objects.create(session=session,feedback_type=kind,customer_name=str(data.get('customer_name','')).strip()[:100],employee_name=str(data.get('employee_name','')).strip()[:100],message=message)
+    except ValueError as error:return json_error(error)
+    return json_ok({'id':feedback.pk,'message':'Thank you. Your feedback was sent to the restaurant owner.'},201)
+
+@require_http_methods(['GET','POST'])
+@role_required('owner')
+def owner_feedback(request):
+    if request.method=='POST':
+        feedback=get_object_or_404(scoped(CustomerFeedback.objects.select_related('session__table'),request.user,'session__table__restaurant'),pk=request.POST.get('feedback_id'))
+        feedback.resolved_at=timezone.now() if not feedback.resolved_at else None
+        feedback.save(update_fields=['resolved_at'])
+    feedback_items=scoped(CustomerFeedback.objects.select_related('session__table'),request.user,'session__table__restaurant')
+    return render(request,'orders/owner_feedback.html',{'feedback_items':feedback_items})
 
 @require_POST
 def request_bill(request,qr_code):

@@ -32,3 +32,18 @@ class Payment(models.Model):
     mpesa_receipt = models.CharField(max_length=24, blank=True)
     result_description = models.CharField(max_length=240, blank=True)
     loyalty_awarded = models.BooleanField(default=False)
+
+class CustomerFeedback(models.Model):
+    TYPES = [('comment','Comment'),('complaint','Complaint'),('praise','Staff praise')]
+    session = models.ForeignKey(TableSession,on_delete=models.PROTECT,related_name='feedback')
+    feedback_type = models.CharField(max_length=12,choices=TYPES,default='comment')
+    customer_name = models.CharField(max_length=100,blank=True)
+    employee_name = models.CharField(max_length=100,blank=True)
+    message = models.TextField(max_length=1200)
+    created_at = models.DateTimeField(default=timezone.now)
+    resolved_at = models.DateTimeField(null=True,blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self): return f'{self.get_feedback_type_display()} · Table {self.session.table.number}'

@@ -102,6 +102,7 @@ For a custom domain, add it in Vercel and include it in `ALLOWED_HOSTS`, `CSRF_T
 - Inventory is optional per menu item. A blank stock value means manually managed availability; a number is decremented as orders are accepted. Set the value to zero to show the item as sold out. Menu items also accept dietary and allergen notes.
 - Guests can add a phone number to associate an order with a restaurant-local loyalty account. Paid bills award one point per KSh 100. Phone is optional; dietary/allergen notes are displayed on the guest menu.
 - After payment is confirmed and every non-cancelled order is marked served, guests receive a signed online receipt link with a print/save-as-PDF option.
+- Customer, kitchen and waiter order screens show a live elapsed clock from order placement. Guests can privately send the restaurant owner comments, complaints, or praise for a staff member; owners review and mark messages from **Guest feedback**.
 
 ### Daraja STK Push setup
 
