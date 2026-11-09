@@ -13,6 +13,8 @@ def role_required(*roles, api=False):
             profile = getattr(request.user, 'staffprofile', None)
             if not (request.user.is_superuser or profile and profile.role in roles):
                 return JsonResponse({'error':'Permission denied'}, status=403) if api else HttpResponseForbidden('You do not have access to this page.')
+            if not request.user.is_superuser and not profile.restaurant_id:
+                return JsonResponse({'error':'This staff account is not assigned to a restaurant.'}, status=403) if api else HttpResponseForbidden('This staff account is not assigned to a restaurant.')
             return view(request, *args, **kwargs)
         return wrapped
     return decorate

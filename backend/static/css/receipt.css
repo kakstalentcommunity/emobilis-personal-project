@@ -1,0 +1,10 @@
+.receipt-page{max-width:860px}
+.receipt-panel{padding:clamp(20px,5vw,48px)}
+.receipt-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 24px;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.receipt-meta p{margin:4px 0}
+.receipt-order{margin-top:26px}
+.receipt-order h2{font-size:1.1rem}
+.receipt-total{display:flex;justify-content:space-between;gap:20px;padding:18px 0;border-top:2px solid var(--green);font-size:1.2rem}
+.receipt-thanks{text-align:center;margin-top:28px;color:var(--green);font-weight:700}
+@media(max-width:560px){.receipt-meta{grid-template-columns:1fr}}
+@media print{.no-print,.site-header,.site-footer,.messages{display:none!important}.receipt-page{max-width:none;padding:0}.receipt-panel{box-shadow:none;border:0}.receipt-order{break-inside:avoid}}

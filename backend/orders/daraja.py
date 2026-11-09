@@ -1,0 +1,48 @@
+import base64
+import json
+import os
+import urllib.error
+import urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+
+def _request(url, method='GET', payload=None, token=None, basic=None):
+    body=None if payload is None else json.dumps(payload).encode()
+    headers={'Accept':'application/json'}
+    if body is not None: headers['Content-Type']='application/json'
+    if token: headers['Authorization']=f'Bearer {token}'
+    if basic: headers['Authorization']=f'Basic {basic}'
+    req=urllib.request.Request(url,data=body,headers=headers,method=method)
+    try:
+        with urllib.request.urlopen(req,timeout=20) as response: return json.loads(response.read())
+    except (urllib.error.URLError,TimeoutError,ValueError) as error:
+        raise ValueError('M-Pesa could not be reached. Please retry or ask staff to assist.') from error
+
+
+def _credential(restaurant, name):
+    key=f'DARAJA_{restaurant.slug.upper().replace("-","_")}_{name}'
+    return os.getenv(key,'').strip()
+
+
+def start_stk_push(restaurant, phone, amount, reference, callback_url):
+    names=('CONSUMER_KEY','CONSUMER_SECRET','SHORTCODE','PASSKEY')
+    values={name:_credential(restaurant,name) for name in names}
+    missing=[name for name,value in values.items() if not value]
+    if missing: raise ValueError(f'Daraja is not configured for {restaurant.name}. Missing: {", ".join(missing)}.')
+    sandbox=restaurant.daraja_environment!='production'
+    host='https://sandbox.safaricom.co.ke' if sandbox else 'https://api.safaricom.co.ke'
+    auth=base64.b64encode(f"{values['CONSUMER_KEY']}:{values['CONSUMER_SECRET']}".encode()).decode()
+    token_response=_request(f'{host}/oauth/v1/generate?grant_type=client_credentials',basic=auth)
+    access_token=token_response.get('access_token')
+    if not access_token: raise ValueError('Daraja did not return an access token.')
+    shortcode=values['SHORTCODE'];timestamp=datetime.now(ZoneInfo('Africa/Nairobi')).strftime('%Y%m%d%H%M%S')
+    password=base64.b64encode(f"{shortcode}{values['PASSKEY']}{timestamp}".encode()).decode()
+    result=_request(f'{host}/mpesa/stkpush/v1/processrequest',method='POST',token=access_token,payload={
+        'BusinessShortCode':shortcode,'Password':password,'Timestamp':timestamp,'TransactionType':restaurant.daraja_transaction_type,
+        'Amount':int(amount),'PartyA':phone,'PartyB':shortcode,'PhoneNumber':phone,'CallBackURL':callback_url,
+        'AccountReference':reference[:12],'TransactionDesc':f'TableTap bill {reference}'[:20],
+    })
+    if result.get('ResponseCode')!='0' or not result.get('CheckoutRequestID'):
+        raise ValueError(result.get('ResponseDescription') or result.get('errorMessage') or 'Daraja rejected the payment request.')
+    return result

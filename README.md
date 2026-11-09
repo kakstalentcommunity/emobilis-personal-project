@@ -49,7 +49,7 @@ For a phone on the same Wi-Fi, add the laptop's local IP address to `ALLOWED_HOS
 - `backend/templates/` contains Django HTML pages. Django renders ordinary forms and manager pages; it places JSON menu data into the diner page with `json_script`.
 - `backend/static/` holds the shared black-and-white CSS, small browser scripts and SVG images.
 - `frontend/src/` contains four small React islands. Vite bundles them together into `backend/static/js/react/app.js`; Django includes that bundle only on the diner, kitchen, waiter and dashboard pages. The React screens call plain Django JSON views under `/api/`.
-- Orders are checked and priced again on the server. Kitchen and waiter screens poll the server at intervals, so no separate realtime service is needed.
+- Orders are checked and priced again on the server. Waiters update order stages after checking with the kitchen; the kitchen board is read-only, and both staff screens poll the server at short intervals.
 
 ## Deploy with Vercel and Render
 
@@ -94,3 +94,28 @@ Remove-Item Env:DATABASE_URL
 The demo staff accounts are `owner`, `kitchen`, and `waiter`, each with password `demo1234`. Change those passwords before using the site with real staff. To apply future model migrations, run `python backend\manage.py migrate` against the same production `DATABASE_URL` before relying on the new schema.
 
 For a custom domain, add it in Vercel and include it in `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, and `SITE_BASE_URL` as appropriate. Uploaded files are not used; menu photos are stored as image URLs.
+
+## Restaurant setup, M-Pesa and operations
+
+- Existing data is assigned to a `TableTap Demo` restaurant by the new migrations. Use Django admin to create additional Restaurant records and assign the first owner account to each one in Staff Profiles. Each restaurant's owner can use **Staff** to add owner, kitchen, and waiter accounts; those accounts only see their restaurant's menus, tables, orders, and reports.
+- Set `DEBUG=0` and a private random `SECRET_KEY` in production. The app enables secure cookies, HTTPS redirects, HSTS, password validation, console logging, and a database-backed `/health/` endpoint when production settings are active.
+- Inventory is optional per menu item. A blank stock value means manually managed availability; a number is decremented as orders are accepted. Set the value to zero to show the item as sold out. Menu items also accept dietary and allergen notes.
+- Guests can add a phone number to associate an order with a restaurant-local loyalty account. Paid bills award one point per KSh 100. Phone is optional; dietary/allergen notes are displayed on the guest menu.
+- After payment is confirmed and every non-cancelled order is marked served, guests receive a signed online receipt link with a print/save-as-PDF option.
+
+### Daraja STK Push setup
+
+Create and approve a Daraja app in the [Safaricom Daraja portal](https://developer.safaricom.co.ke/). Each restaurant needs the shortcode and passkey for its own M-Pesa merchant account. In Django admin, set that restaurant's slug and choose `sandbox` or `production`. Add these environment variables to the deployment secret store for each restaurant (replace `CAFE_SLUG` with its uppercase slug, replacing hyphens with underscores):
+
+| Variable | Value |
+| --- | --- |
+| `DARAJA_CAFE_SLUG_CONSUMER_KEY` | Consumer key from the Daraja app |
+| `DARAJA_CAFE_SLUG_CONSUMER_SECRET` | Consumer secret from the Daraja app |
+| `DARAJA_CAFE_SLUG_SHORTCODE` | Restaurant's PayBill shortcode |
+| `DARAJA_CAFE_SLUG_PASSKEY` | STK Push passkey for that shortcode |
+
+Choose PayBill or Buy Goods in the restaurant's Django admin settings. The guest bill page sends an STK Push request and waits for the asynchronous callback before marking the payment paid or closing the table. `SITE_BASE_URL` must be the public HTTPS application URL so Safaricom can reach `/api/payments/daraja/callback/<restaurant-slug>/`. Test in Daraja sandbox before changing that restaurant to production. Keep all credentials out of source control. A missing callback leaves the payment pending and requires checking the Daraja transaction before taking any manual action.
+
+### Backups
+
+The production database is PostgreSQL. Take regular provider snapshots and keep a separate encrypted export for recovery. A manual export can be made from a trusted PowerShell admin machine with `pg_dump --format=custom --no-owner $env:DATABASE_URL --file tabletap-backup.dump`; store the dump outside the web host and periodically verify restoration in a separate database. The app does not upload menu images, so its persistent business data is in PostgreSQL.

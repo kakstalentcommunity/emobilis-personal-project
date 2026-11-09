@@ -1,9 +1,14 @@
 from django.db import models
+from accounts.models import Restaurant
+from accounts.models import Customer
 from django.utils.crypto import get_random_string
 class DiningTable(models.Model):
-    number = models.PositiveIntegerField(unique=True)
+    restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, related_name='tables', null=True)
+    number = models.PositiveIntegerField()
     qr_code = models.CharField(max_length=10, unique=True, blank=True)
     is_active = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['restaurant','number'], name='unique_table_number_per_restaurant')]
     def save(self,*args,**kwargs):
         if not self.qr_code: self.qr_code = get_random_string(10)
         super().save(*args,**kwargs)
@@ -11,6 +16,7 @@ class DiningTable(models.Model):
 class TableSession(models.Model):
     STATUSES = [('open','Open'),('awaiting_payment','Awaiting payment'),('closed','Closed')]
     table = models.ForeignKey(DiningTable,on_delete=models.PROTECT,related_name='sessions')
+    customer = models.ForeignKey(Customer,on_delete=models.SET_NULL,null=True,blank=True,related_name='sessions')
     guests = models.PositiveIntegerField(default=1)
     status = models.CharField(max_length=20,choices=STATUSES,default='open')
     opened_at = models.DateTimeField(auto_now_add=True)

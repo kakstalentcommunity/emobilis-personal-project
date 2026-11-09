@@ -3,12 +3,25 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 from django.http import JsonResponse
+from django.conf import settings
+from django.db import transaction
+from django.views.decorators.csrf import csrf_exempt
+from decimal import Decimal, InvalidOperation
+import re
 from django.utils import timezone
+from django.core import signing
+from django.urls import reverse
+from django.http import HttpResponseForbidden
 from accounts.decorators import role_required
+from accounts.tenancy import scoped
 from core.json import json_body, json_error, json_ok
 from tables.models import DiningTable, TableSession
 from .models import Order
 from .services import session_total, estimated_wait, change_status, close_session, place_order
+from .models import Payment
+from accounts.models import Restaurant
+from accounts.models import Customer
+from .daraja import start_stk_push
 
 def _item_dict(item): return {'id':item.menu_item_id,'name':item.menu_item.name,'quantity':item.quantity,'price':str(item.unit_price),'note':item.item_note,'total':str(item.unit_price*item.quantity)}
 def _order_dict(order): return {'id':order.id,'status':order.status,'note':order.note,'created_at':order.created_at.isoformat(),'minutes_waiting':max(0,int((timezone.now()-order.created_at).total_seconds()/60)),'items':[_item_dict(row) for row in order.items.select_related('menu_item')]}
@@ -17,21 +30,48 @@ def _order_dict(order): return {'id':order.id,'status':order.status,'note':order
 def diner(request,qr_code):
     table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
     session,_=TableSession.objects.get_or_create(table=table,status='open',defaults={'guests':1})
-    items=[{'id':item.id,'name':item.name,'description':item.description,'price':str(item.price),'image_url':item.image_url,'available':item.is_available,'prep_minutes':item.prep_minutes,'category':item.category.name,'category_id':item.category_id} for item in __import__('menu.models',fromlist=['MenuItem']).MenuItem.objects.select_related('category').order_by('category__sort_order','name')]
+    items=[{'id':item.id,'name':item.name,'description':item.description,'allergens':item.allergen_info,'dietary':item.dietary_info,'price':str(item.price),'image_url':item.image_url,'available':item.is_available and (item.stock_quantity is None or item.stock_quantity>0),'prep_minutes':item.prep_minutes,'category':item.category.name,'category_id':item.category_id} for item in __import__('menu.models',fromlist=['MenuItem']).MenuItem.objects.filter(category__restaurant=table.restaurant).select_related('category').order_by('category__sort_order','name')]
     return render(request,'orders/diner.html',{'table':table,'session':session,'menu_json':items})
 
 @require_GET
 def table_orders(request,qr_code):
     table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
     session=TableSession.objects.filter(table=table,status__in=['open','awaiting_payment']).order_by('-opened_at').first()
+    if session is None: session=TableSession.objects.filter(table=table,status='closed').order_by('-opened_at').first()
     if not session:return json_ok({'orders':[],'total':'0.00','wait_minutes':0,'session_status':'closed'})
     orders=list(session.orders.exclude(status='cancelled').order_by('created_at'))
-    return json_ok({'orders':[_order_dict(order) for order in orders],'total':str(session_total(session)),'wait_minutes':estimated_wait(session),'session_status':session.status})
+    payment=session.payments.order_by('-created_at').first()
+    served=bool(orders) and all(order.status=='served' for order in orders)
+    receipt_url=''
+    if session.status=='closed' and payment and payment.status=='paid' and served:
+        token=signing.dumps({'session_id':session.pk,'table':table.qr_code},salt='tabletap.receipt')
+        receipt_url=reverse('orders:receipt',kwargs={'qr_code':table.qr_code,'token':token})
+    return json_ok({'orders':[_order_dict(order) for order in orders],'total':str(session_total(session)),'wait_minutes':estimated_wait(session),'session_status':session.status,'payment_status':payment.status if payment else '', 'loyalty_points':session.customer.loyalty_points if session.customer_id else 0,'receipt_url':receipt_url})
+
+@require_GET
+def receipt(request,qr_code,token):
+    try: payload=signing.loads(token,salt='tabletap.receipt')
+    except signing.BadSignature: return HttpResponseForbidden('This receipt link is invalid.')
+    if payload.get('table')!=qr_code:return HttpResponseForbidden('This receipt link is invalid.')
+    table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
+    session=get_object_or_404(TableSession,pk=payload.get('session_id'),table=table,status='closed')
+    payment=session.payments.filter(status='paid').order_by('-created_at').first()
+    orders=list(session.orders.exclude(status='cancelled').prefetch_related('items__menu_item').order_by('created_at'))
+    if not payment or not orders or any(order.status!='served' for order in orders):return HttpResponseForbidden('The receipt is available after payment and service are complete.')
+    return render(request,'orders/receipt.html',{'restaurant':table.restaurant,'table':table,'session':session,'payment':payment,'orders':orders,'total':session_total(session),'receipt_number':payment.mpesa_receipt or f'TT-{payment.pk:08d}'})
 
 @require_POST
 def create_order(request,qr_code):
     table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True);session=get_object_or_404(TableSession,table=table,status='open')
-    try: data=json_body(request); order=place_order(session,data.get('items'),data.get('note',''))
+    try:
+        data=json_body(request);phone=re.sub(r'[^0-9]','',str(data.get('phone','')))
+        if phone.startswith('0'):phone='254'+phone[1:]
+        if phone:
+            if not re.fullmatch(r'254[17][0-9]{8}',phone):raise ValueError('Enter a valid Kenyan phone number or leave it blank.')
+            customer,_=Customer.objects.get_or_create(restaurant=table.restaurant,phone=phone,defaults={'name':str(data.get('customer_name',''))[:100]})
+            if data.get('customer_name') and not customer.name:customer.name=str(data['customer_name'])[:100];customer.save(update_fields=['name'])
+            session.customer=customer;session.save(update_fields=['customer'])
+        order=place_order(session,data.get('items'),data.get('note',''))
     except ValueError as error:return json_error(error)
     return json_ok({'order':_order_dict(order),'wait_minutes':estimated_wait(session)},201)
 
@@ -41,6 +81,60 @@ def request_bill(request,qr_code):
     session.status='awaiting_payment';session.save(update_fields=['status'])
     return json_ok({'session_status':session.status,'total':str(session_total(session))})
 
+@require_POST
+@transaction.atomic
+def start_mpesa_payment(request,qr_code):
+    table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
+    session=get_object_or_404(TableSession.objects.select_for_update(),table=table,status='awaiting_payment')
+    try:
+        if session.payments.filter(status__in=['pending','paid']).exists():raise ValueError('A payment is already pending or this bill has been paid.')
+        data=json_body(request);phone=re.sub(r'[^0-9]','',str(data.get('phone','')))
+        if phone.startswith('0'): phone='254'+phone[1:]
+        if phone.startswith('+'): phone=phone[1:]
+        if not re.fullmatch(r'254[17][0-9]{8}',phone): raise ValueError('Enter a valid Kenyan M-Pesa number, such as 0712345678.')
+        bill_total=Decimal(str(session_total(session)))
+        if bill_total!=bill_total.to_integral_value():raise ValueError('M-Pesa STK payments require a whole-shilling bill. Ask staff for help.')
+        amount=bill_total
+        if amount<=0: raise ValueError('There is no bill to pay yet.')
+        payment=Payment.objects.create(session=session,method='mpesa',amount=amount,status='pending',phone_number=phone)
+        callback=f"{settings.SITE_BASE_URL.rstrip('/')}/api/payments/daraja/callback/{table.restaurant.slug}/"
+        result=start_stk_push(table.restaurant,phone,amount,str(payment.pk),callback)
+        payment.checkout_request_id=result['CheckoutRequestID'];payment.save(update_fields=['checkout_request_id'])
+        return json_ok({'payment_status':'pending','message':'Check your phone and enter your M-Pesa PIN to approve the payment.'},202)
+    except (ValueError,InvalidOperation) as error:
+        if 'payment' in locals(): payment.status='failed';payment.result_description=str(error)[:240];payment.save(update_fields=['status','result_description'])
+        return json_error(error)
+
+@csrf_exempt
+@require_POST
+@transaction.atomic
+def daraja_callback(request,slug):
+    """Daraja posts asynchronous STK results here; payment IDs are matched to CheckoutRequestID."""
+    restaurant=get_object_or_404(Restaurant,slug=slug)
+    try:
+        payload=json_body(request)['Body']['stkCallback']
+        payment=Payment.objects.select_for_update().select_related('session__table','session__customer').get(checkout_request_id=payload['CheckoutRequestID'],session__table__restaurant=restaurant)
+        if payment.status!='pending': return JsonResponse({'ResultCode':0,'ResultDesc':'Callback already processed'})
+        result_code=int(payload.get('ResultCode',-1));payment.result_description=str(payload.get('ResultDesc',''))[:240]
+        if result_code==0:
+            metadata={row['Name']:row.get('Value') for row in payload.get('CallbackMetadata',{}).get('Item',[])}
+            try: callback_amount=Decimal(str(metadata.get('Amount'))).quantize(Decimal('1'))
+            except (InvalidOperation,TypeError): callback_amount=Decimal('-1')
+            receipt=str(metadata.get('MpesaReceiptNumber',''))
+            if callback_amount!=payment.amount or not receipt:
+                payment.status='failed';payment.result_description='M-Pesa callback amount or receipt did not match the bill.'
+            else:
+                payment.status='paid';payment.mpesa_receipt=receipt[:24]
+                session=payment.session;session.status='closed';session.closed_at=timezone.now();session.save(update_fields=['status','closed_at'])
+                if session.customer_id and not payment.loyalty_awarded:
+                    session.customer.loyalty_points+=int(payment.amount//100);session.customer.save(update_fields=['loyalty_points'])
+                    payment.loyalty_awarded=True
+        else: payment.status='failed'
+        payment.save(update_fields=['status','mpesa_receipt','result_description','loyalty_awarded'])
+        return JsonResponse({'ResultCode':0,'ResultDesc':'Accepted'})
+    except (KeyError,TypeError,ValueError,Payment.DoesNotExist):
+        return JsonResponse({'ResultCode':1,'ResultDesc':'Invalid callback'})
+
 @role_required('kitchen','owner')
 def kitchen_page(request):return render(request,'orders/kitchen.html')
 @role_required('waiter','owner')
@@ -49,17 +143,17 @@ def waiter_page(request):return render(request,'orders/waiter.html')
 @require_GET
 @role_required('kitchen','owner',api=True)
 def kitchen_orders(request):
-    orders=Order.objects.filter(status__in=['received','preparing']).select_related('session__table').prefetch_related('items__menu_item').order_by('created_at')
+    orders=scoped(Order.objects.filter(status__in=['received','preparing','ready']),request.user,'session__table__restaurant').select_related('session__table').prefetch_related('items__menu_item').order_by('created_at')
     return json_ok({'orders':[dict(_order_dict(o),table_number=o.session.table.number) for o in orders]})
 
 @require_POST
-@role_required('kitchen','waiter','owner',api=True)
+@role_required('waiter','owner',api=True)
 def update_status(request,pk):
-    order=get_object_or_404(Order.objects.select_related('session__table'),pk=pk)
+    order=get_object_or_404(scoped(Order.objects.select_related('session__table'),request.user,'session__table__restaurant'),pk=pk)
     try:
         target=json_body(request).get('status')
         role=getattr(getattr(request.user,'staffprofile',None),'role','owner' if request.user.is_superuser else '')
-        allowed=({'received','preparing','ready'} if role=='kitchen' else {'served','cancelled'} if role=='waiter' else {'preparing','ready','served','cancelled'})
+        allowed={'preparing','ready','served','cancelled'} if role in {'waiter','owner'} else set()
         if target not in allowed:raise ValueError('Your role cannot set that order status.')
         change_status(order,target)
     except ValueError as error:return json_error(error)
@@ -69,15 +163,17 @@ def update_status(request,pk):
 @role_required('waiter','owner',api=True)
 def waiter_tables(request):
     tables=[]
-    for table in DiningTable.objects.filter(is_active=True).order_by('number'):
+    for table in scoped(DiningTable.objects.filter(is_active=True),request.user).order_by('number'):
         session=table.sessions.filter(status__in=['open','awaiting_payment']).order_by('-opened_at').first()
+        if session is None:
+            session=table.sessions.filter(status='closed',orders__status__in=['received','preparing','ready']).distinct().order_by('-opened_at').first()
         if session:tables.append({'id':table.id,'number':table.number,'session_id':session.id,'session_status':session.status,'total':str(session_total(session)),'ready':session.orders.filter(status='ready').exists(),'orders':[_order_dict(o) for o in session.orders.exclude(status='cancelled').order_by('-created_at')]})
     return json_ok({'tables':tables})
 
 @require_POST
 @role_required('waiter','owner',api=True)
 def close_bill(request,pk):
-    session=get_object_or_404(TableSession,pk=pk)
+    session=get_object_or_404(scoped(TableSession.objects.select_related('table'),request.user,'table__restaurant'),pk=pk)
     try: payment=close_session(session,json_body(request).get('method'))
     except ValueError as error:return json_error(error)
     return json_ok({'payment_id':payment.id,'amount':str(payment.amount),'session_status':'closed'})

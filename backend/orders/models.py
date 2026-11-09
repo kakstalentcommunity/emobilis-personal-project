@@ -17,9 +17,18 @@ class OrderItem(models.Model):
     quantity = models.PositiveIntegerField()
     unit_price = models.DecimalField(max_digits=9,decimal_places=2)
     item_note = models.CharField(max_length=240,blank=True)
+    @property
+    def line_total(self): return self.unit_price*self.quantity
 class Payment(models.Model):
     METHODS = [('cash','Cash'),('mpesa','M-Pesa')]
+    STATUSES = [('pending','Pending'),('paid','Paid'),('failed','Failed')]
     session = models.ForeignKey(TableSession,on_delete=models.PROTECT,related_name='payments')
     method = models.CharField(max_length=10,choices=METHODS)
     amount = models.DecimalField(max_digits=10,decimal_places=2)
     created_at = models.DateTimeField(default=timezone.now)
+    status = models.CharField(max_length=12, choices=STATUSES, default='paid')
+    phone_number = models.CharField(max_length=16, blank=True)
+    checkout_request_id = models.CharField(max_length=100, blank=True, unique=True, null=True)
+    mpesa_receipt = models.CharField(max_length=24, blank=True)
+    result_description = models.CharField(max_length=240, blank=True)
+    loyalty_awarded = models.BooleanField(default=False)

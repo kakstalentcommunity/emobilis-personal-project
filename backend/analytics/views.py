@@ -1,5 +1,6 @@
 from django.shortcuts import render
 from accounts.decorators import role_required
+from accounts.tenancy import restaurant_for
 from core.json import json_ok
 from . import metrics
 from .insights import generate_insights
@@ -10,7 +11,7 @@ def _days(request):
     except ValueError:return 30
 def endpoint(name):
     def view(request):
-        data=(generate_insights if name=='insights' else getattr(metrics,name))(_days(request))
+        data=(generate_insights if name=='insights' else getattr(metrics,name))(_days(request),restaurant_for(request.user))
         return json_ok({'results':data} if isinstance(data,list) else data)
     return role_required('owner',api=True)(view)
 overview=endpoint('overview')

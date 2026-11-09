@@ -2,6 +2,34 @@ from django.contrib.auth.views import LoginView, LogoutView
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.contrib import messages
+from django.contrib.auth.models import User
+from django import forms
+from django.contrib.auth.password_validation import validate_password
+from django.shortcuts import render
+from accounts.decorators import role_required
+from .models import StaffProfile
+
+class StaffCreateForm(forms.Form):
+    username=forms.CharField(max_length=150)
+    password=forms.CharField(widget=forms.PasswordInput,min_length=10)
+    role=forms.ChoiceField(choices=[('kitchen','Kitchen'),('waiter','Waiter'),('owner','Owner')])
+    def clean_username(self):
+        username=self.cleaned_data['username']
+        if User.objects.filter(username=username).exists():raise forms.ValidationError('That username is already in use.')
+        return username
+    def clean_password(self):
+        password=self.cleaned_data['password'];validate_password(password);return password
+
+@role_required('owner')
+def manage_staff(request):
+    restaurant=request.user.staffprofile.restaurant
+    form=StaffCreateForm(request.POST or None)
+    if request.method=='POST' and form.is_valid():
+        user=User.objects.create_user(username=form.cleaned_data['username'],password=form.cleaned_data['password'])
+        StaffProfile.objects.create(user=user,role=form.cleaned_data['role'],restaurant=restaurant)
+        messages.success(request,'Staff account created.')
+    return render(request,'accounts/staff.html',{'form':form,'staff':StaffProfile.objects.filter(restaurant=restaurant).select_related('user').order_by('role','user__username')})
 
 class StaffLoginView(LoginView):
     template_name = 'registration/login.html'
