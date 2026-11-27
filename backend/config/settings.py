@@ -8,6 +8,7 @@ SECRET_KEY = os.getenv('SECRET_KEY', 'tabletap-local-development-key-change-in-p
 if not DEBUG and SECRET_KEY == 'tabletap-local-development-key-change-in-production':
     raise RuntimeError('Set SECRET_KEY to a private random value when DEBUG=0.')
 VERCEL_URL = os.getenv('VERCEL_URL', '')
+PLATFORM_ADMIN_USERNAME = os.getenv('PLATFORM_ADMIN_USERNAME','').strip()
 ALLOWED_HOSTS = [host.strip() for host in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1,testserver,10.1.1.16,192.168.137.1,.vercel.app').split(',') if host.strip()]
 # Accept Vercel's production alias and per-deployment preview domains even
 # when ALLOWED_HOSTS is explicitly set in the Vercel project environment.
@@ -18,7 +19,7 @@ if VERCEL_URL and VERCEL_URL not in ALLOWED_HOSTS:
 CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',') if origin.strip()]
 SITE_BASE_URL = os.getenv('SITE_BASE_URL') or (f'https://{VERCEL_URL}' if VERCEL_URL else 'http://127.0.0.1:8000')
 INSTALLED_APPS = ['django.contrib.admin','django.contrib.auth','django.contrib.contenttypes','django.contrib.sessions','django.contrib.messages','django.contrib.staticfiles','accounts','menu','tables','orders','analytics','core']
-MIDDLEWARE = ['django.middleware.security.SecurityMiddleware','whitenoise.middleware.WhiteNoiseMiddleware','django.contrib.sessions.middleware.SessionMiddleware','django.middleware.common.CommonMiddleware','django.middleware.csrf.CsrfViewMiddleware','django.contrib.auth.middleware.AuthenticationMiddleware','django.contrib.messages.middleware.MessageMiddleware','django.middleware.clickjacking.XFrameOptionsMiddleware']
+MIDDLEWARE = ['django.middleware.security.SecurityMiddleware','whitenoise.middleware.WhiteNoiseMiddleware','django.contrib.sessions.middleware.SessionMiddleware','django.middleware.common.CommonMiddleware','django.middleware.csrf.CsrfViewMiddleware','django.contrib.auth.middleware.AuthenticationMiddleware','accounts.middleware.TenantSubscriptionMiddleware','django.contrib.messages.middleware.MessageMiddleware','django.middleware.clickjacking.XFrameOptionsMiddleware']
 ROOT_URLCONF = 'config.urls'
 TEMPLATES = [{'BACKEND':'django.template.backends.django.DjangoTemplates','DIRS':[BASE_DIR/'templates'],'APP_DIRS':True,'OPTIONS':{'context_processors':['django.template.context_processors.request','django.contrib.auth.context_processors.auth','django.contrib.messages.context_processors.messages']}}]
 WSGI_APPLICATION = 'config.wsgi.application'

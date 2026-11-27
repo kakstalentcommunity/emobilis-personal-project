@@ -65,7 +65,9 @@ class StaffLoginView(LoginView):
 
 @login_required
 def role_redirect(request):
-    if request.user.is_superuser: return redirect('analytics:dashboard')
+    if request.user.is_superuser:
+        from .platform import is_platform_admin
+        return redirect('platform:dashboard' if is_platform_admin(request.user) else 'platform:login')
     role = getattr(getattr(request.user, 'staffprofile', None), 'role', '')
     return redirect({'owner':'analytics:dashboard','kitchen':'orders:kitchen','waiter':'orders:waiter'}.get(role, 'accounts:login'))
 
