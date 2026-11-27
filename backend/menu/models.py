@@ -17,6 +17,7 @@ class MenuItem(models.Model):
     price = models.DecimalField(max_digits=9, decimal_places=2)
     cost_price = models.DecimalField(max_digits=9, decimal_places=2, default=0)
     image_url = models.URLField(blank=True)
+    image = models.ImageField(upload_to='menu/dishes/', blank=True)
     is_available = models.BooleanField(default=True)
     prep_minutes = models.PositiveIntegerField(default=10)
     stock_quantity = models.PositiveIntegerField(null=True, blank=True, help_text='Leave blank to track availability manually.')

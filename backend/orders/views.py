@@ -30,8 +30,8 @@ def _order_dict(order): return {'id':order.id,'status':order.status,'note':order
 def diner(request,qr_code):
     table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
     session,_=TableSession.objects.get_or_create(table=table,status='open',defaults={'guests':1})
-    items=[{'id':item.id,'name':item.name,'description':item.description,'allergens':item.allergen_info,'dietary':item.dietary_info,'price':str(item.price),'image_url':item.image_url,'available':item.is_available and (item.stock_quantity is None or item.stock_quantity>0),'prep_minutes':item.prep_minutes,'category':item.category.name,'category_id':item.category_id} for item in __import__('menu.models',fromlist=['MenuItem']).MenuItem.objects.filter(category__restaurant=table.restaurant).select_related('category').order_by('category__sort_order','name')]
-    return render(request,'orders/diner.html',{'table':table,'session':session,'menu_json':items})
+    items=[{'id':item.id,'name':item.name,'description':item.description,'allergens':item.allergen_info,'dietary':item.dietary_info,'price':str(item.price),'image_url':item.image.url if item.image else item.image_url,'available':item.is_available and (item.stock_quantity is None or item.stock_quantity>0),'prep_minutes':item.prep_minutes,'category':item.category.name,'category_id':item.category_id} for item in __import__('menu.models',fromlist=['MenuItem']).MenuItem.objects.filter(category__restaurant=table.restaurant).select_related('category').order_by('category__sort_order','name')]
+    return render(request,'orders/diner.html',{'table':table,'session':session,'menu_json':items,'diner_restaurant':table.restaurant})
 
 @require_GET
 def table_orders(request,qr_code):
@@ -58,7 +58,7 @@ def receipt(request,qr_code,token):
     payment=session.payments.filter(status='paid').order_by('-created_at').first()
     orders=list(session.orders.exclude(status='cancelled').prefetch_related('items__menu_item').order_by('created_at'))
     if not payment or not orders or any(order.status!='served' for order in orders):return HttpResponseForbidden('The receipt is available after payment and service are complete.')
-    return render(request,'orders/receipt.html',{'restaurant':table.restaurant,'table':table,'session':session,'payment':payment,'orders':orders,'total':session_total(session),'receipt_number':payment.mpesa_receipt or f'TT-{payment.pk:08d}'})
+    return render(request,'orders/receipt.html',{'restaurant':table.restaurant,'diner_restaurant':table.restaurant,'table':table,'session':session,'payment':payment,'orders':orders,'total':session_total(session),'receipt_number':payment.mpesa_receipt or f'TT-{payment.pk:08d}'})
 
 @require_POST
 def create_order(request,qr_code):

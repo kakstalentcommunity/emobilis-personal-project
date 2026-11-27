@@ -33,8 +33,27 @@ function DinerContent({config,menu}){
   async function payMpesa(){setPending(true);setPaymentMessage('');try{const result=await api(`/api/table/${config.qr}/payments/mpesa/`,{method:'POST',body:JSON.stringify({phone})});setPaymentMessage(result.message);await loadOrders();}catch(e){setError(e.message);}finally{setPending(false);}}
   async function sendFeedback(event){event.preventDefault();setPending(true);setFeedbackNotice('');try{const result=await api(`/api/table/${config.qr}/feedback/`,{method:'POST',body:JSON.stringify({feedback_type:feedbackType,message:feedbackMessage,employee_name:employeeName,customer_name:customerName})});setFeedbackNotice(result.message);setFeedbackMessage('');setEmployeeName('');}catch(e){setError(e.message);}finally{setPending(false);}}
   const categories=[...new Set(liveMenu.map(item=>item.category))];
-  return <main className="diner-wrap"><p className="eyebrow">TABLE {config.table}</p><h1>Good food, right this way.</h1>
-    <nav className="menu-tabs"><button onClick={()=>setPage('menu')}>Menu</button><button onClick={()=>setPage('cart')}>Your order ({Object.values(cart).reduce((a,x)=>a+x.quantity,0)})</button><button onClick={()=>setPage('tracker')}>Order status</button></nav>
+  return <main className="diner-wrap"><section className="diner-hero diner-hero-art">
+  <div className="diner-hero-top">
+    <a className="diner-hero-brand" href="#menu-list" aria-label={config.restaurant + " menu"}>
+      {config.logo&&<img src={config.logo} alt=""/>}
+      <span>{config.restaurant}</span>
+    </a>
+    <a className="diner-order-cta" href="#menu-list"><span aria-hidden="true">●</span> Order Now</a>
+  </div>
+  <div className="diner-hero-copy">
+    <h1>Eat good. Feel great</h1>
+    <p className="diner-restaurant-name">{config.restaurant}</p>
+    <p>Your next feast is just a click <em>away</em></p>
+    <span className="diner-hero-swoosh" aria-hidden="true"/>
+  </div>
+  <div className="diner-food-collage" aria-hidden="true">
+    <div className="diner-food diner-food-main"><img src="/static/images/image-1.png" alt=""/></div>
+    <div className="diner-food diner-food-left"><img src="/static/images/image-2.png" alt=""/></div>
+    <div className="diner-food diner-food-right"><img src="/static/images/image-3.png" alt=""/></div>
+    <div className="diner-food diner-food-bottom"><img src="/static/images/image-4.png" alt=""/></div>
+  </div>
+</section><div id="menu-list"><nav className="menu-tabs"><button onClick={()=>setPage('menu')}>Menu</button><button onClick={()=>setPage('cart')}>Your order ({Object.values(cart).reduce((a,x)=>a+x.quantity,0)})</button><button onClick={()=>setPage('tracker')}>Payment &amp; orders</button></nav>
     {error&&<ErrorMessage message={error} retry={loadOrders}/>}
     {page==='menu'&&<>{categories.map(category=><section key={category} className="section-gap"><h2>{category}</h2><div className="item-grid">{liveMenu.filter(item=>item.category===category).map(item=><ItemCard key={item.id} item={item}/>)}</div></section>)}{!liveMenu.length&&<Skeleton/>}</>}
     {page==='cart'&&<section className="section-gap"><h2>Your order</h2>{Object.values(cart).map(row=><article className="order-card" key={row.item.id}><div className="row-between"><strong>{row.item.name}</strong><strong>KSh {Number(row.item.price)*row.quantity}</strong></div><div className="quantity-controls"><button aria-label="Decrease quantity" onClick={()=>setCart({...cart,[row.item.id]:{...row,quantity:Math.max(0,row.quantity-1)}})}>−</button><span>{row.quantity}</span><button aria-label="Increase quantity" onClick={()=>setCart({...cart,[row.item.id]:{...row,quantity:row.quantity+1}})}>+</button><label>Note <input value={row.note} onChange={e=>setCart({...cart,[row.item.id]:{...row,note:e.target.value}})}/></label></div></article>)}
@@ -48,6 +67,6 @@ function DinerContent({config,menu}){
       {status?.session_status==='awaiting_payment'&&<div className="section-gap"><label>M-Pesa phone number<input inputMode="tel" placeholder="0712345678" value={phone} onChange={e=>setPhone(e.target.value)}/></label><button className="button" disabled={pending||!phone} onClick={payMpesa}>{pending?'Sending prompt...':'Pay with M-Pesa'}</button>{paymentMessage&&<p role="status">{paymentMessage}</p>}</div>}
       <form className="section-gap" onSubmit={sendFeedback}><h2>Talk to the owner</h2><p>Send a comment or complaint, or recognize a team member who made your visit special.</p><label>Feedback type<select value={feedbackType} onChange={e=>setFeedbackType(e.target.value)}><option value="comment">Comment</option><option value="complaint">Complaint</option><option value="praise">Praise a staff member</option></select></label>{feedbackType==='praise'&&<label>Staff member (optional)<input maxLength="100" value={employeeName} onChange={e=>setEmployeeName(e.target.value)}/></label>}<label>Your message<textarea required maxLength="1200" value={feedbackMessage} onChange={e=>setFeedbackMessage(e.target.value)} /></label><button className="button" disabled={pending||!feedbackMessage.trim()}>Send privately to owner</button>{feedbackNotice&&<p role="status">{feedbackNotice}</p>}</form>
     </section>}
-  </main>;
+    </div></main>;
 }
 export default function DinerApp({config}){const menu=JSON.parse(document.getElementById('diner-menu')?.textContent||'[]');return <CartProvider><DinerContent config={config} menu={menu}/></CartProvider>;}

@@ -3,4 +3,4 @@ from .models import Category, MenuItem
 class CategoryForm(forms.ModelForm):
     class Meta: model = Category; fields = ['name','sort_order']
 class MenuItemForm(forms.ModelForm):
-    class Meta: model = MenuItem; fields = ['category','name','description','allergen_info','dietary_info','price','cost_price','image_url','is_available','prep_minutes','stock_quantity']
+    class Meta: model = MenuItem; fields = ['category','name','description','allergen_info','dietary_info','price','cost_price','image','image_url','is_available','prep_minutes','stock_quantity']

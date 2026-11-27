@@ -8,7 +8,8 @@ from django import forms
 from django.contrib.auth.password_validation import validate_password
 from django.shortcuts import render
 from accounts.decorators import role_required
-from .models import StaffProfile
+from .models import StaffProfile, Restaurant
+from accounts.tenancy import restaurant_for
 
 class StaffCreateForm(forms.Form):
     username=forms.CharField(max_length=150)
@@ -21,6 +22,11 @@ class StaffCreateForm(forms.Form):
     def clean_password(self):
         password=self.cleaned_data['password'];validate_password(password);return password
 
+class RestaurantBrandForm(forms.ModelForm):
+    class Meta:
+        model=Restaurant
+        fields=['name','phone','logo_url']
+
 @role_required('owner')
 def manage_staff(request):
     restaurant=request.user.staffprofile.restaurant
@@ -30,6 +36,14 @@ def manage_staff(request):
         StaffProfile.objects.create(user=user,role=form.cleaned_data['role'],restaurant=restaurant)
         messages.success(request,'Staff account created.')
     return render(request,'accounts/staff.html',{'form':form,'staff':StaffProfile.objects.filter(restaurant=restaurant).select_related('user').order_by('role','user__username')})
+
+@role_required('owner')
+def restaurant_settings(request):
+    restaurant=restaurant_for(request.user)
+    form=RestaurantBrandForm(request.POST or None,instance=restaurant)
+    if request.method=='POST' and form.is_valid():
+        form.save();messages.success(request,'Restaurant details saved.');return redirect('accounts:restaurant_settings')
+    return render(request,'accounts/restaurant_settings.html',{'form':form,'restaurant':restaurant})
 
 class StaffLoginView(LoginView):
     template_name = 'registration/login.html'
