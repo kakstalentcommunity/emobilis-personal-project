@@ -81,5 +81,5 @@ def heatmap(days,restaurant=None):
     return [{'weekday':row['weekday'],'hour':row['hour'],'count':row['count']} for row in rows]
 def prep_times(days,restaurant=None):
     start,end=_bounds(days)
-    q=_order_items(restaurant).filter(order__created_at__gte=start,order__created_at__lt=end,order__ready_at__isnull=False).annotate(minutes=ExpressionWrapper(F('order__ready_at')-F('order__created_at'),output_field=DurationField())).values('menu_item__name').annotate(average=Avg('minutes'),units=Sum('quantity')).order_by('-average')
+    q=_order_items(restaurant).filter(order__created_at__gte=start,order__created_at__lt=end,order__ready_at__isnull=False).exclude(order__status='cancelled').annotate(minutes=ExpressionWrapper(F('order__ready_at')-F('order__created_at'),output_field=DurationField())).values('menu_item__name').annotate(average=Avg('minutes'),units=Sum('quantity')).order_by('-average')
     return [{'name':x['menu_item__name'],'minutes':x['average'].total_seconds()/60 if x['average'] else 0,'units':x['units']} for x in q]
