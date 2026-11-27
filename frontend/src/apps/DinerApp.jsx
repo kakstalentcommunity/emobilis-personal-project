@@ -1,4 +1,4 @@
-import React,{createContext,useContext,useEffect,useMemo,useState} from 'react';
+import React,{createContext,useContext,useEffect,useMemo,useRef,useState} from 'react';
 import {api} from '../api/client.js';
 import {EmptyState,ErrorMessage,Skeleton} from '../components/States.jsx';
 import {OrderClock} from '../components/OrderClock.jsx';
@@ -12,11 +12,17 @@ function CartProvider({children}){
 }
 function ItemCard({item}){
   const {cart,setCart}=useContext(CartContext);
+  const [added,setAdded]=useState(false);const feedbackTimer=useRef(null);
+  useEffect(()=>()=>clearTimeout(feedbackTimer.current),[]);
+  function addItem(){
+    setCart(current=>({...current,[item.id]:{...(current[item.id]||{item,quantity:0,note:''}),quantity:(current[item.id]?.quantity||0)+1}}));
+    setAdded(true);clearTimeout(feedbackTimer.current);feedbackTimer.current=setTimeout(()=>setAdded(false),1400);
+  }
   return <article className={`menu-item ${item.available?'':'unavailable'}`}>
     {item.image_url&&<img className="menu-item-photo" src={item.image_url} alt={item.name} loading="lazy"/>}
-    <div className="menu-item-content"><h3>{item.name}</h3><p>{item.description}</p>
+    <div className="menu-item-content"><h3>{item.name}</h3>{item.description&&<p>{item.description}</p>}
       {item.dietary&&<p><strong>Dietary:</strong> {item.dietary}</p>}{item.allergens&&<p><strong>Allergens:</strong> {item.allergens}</p>}
-      <strong>KSh {item.price}</strong>{item.available?<button className="button" onClick={()=>setCart({...cart,[item.id]:{...(cart[item.id]||{item,quantity:0,note:''}),quantity:(cart[item.id]?.quantity||0)+1}})}>Add to order</button>:<p><strong>Sold out</strong></p>}
+      <div className="menu-item-action"><strong>KSh {item.price}</strong>{item.available?<button className={`button ${added?'added-button':''}`} disabled={added} onClick={addItem} aria-live="polite">{added?'Added ✓':'Add to order'}</button>:<p><strong>Unavailable</strong></p>}</div>
     </div>
   </article>;
 }
@@ -25,6 +31,7 @@ function DinerContent({config,menu}){
   const [orderNote,setOrderNote]=useState('');const [phone,setPhone]=useState('');const [customerName,setCustomerName]=useState('');
   const [error,setError]=useState('');const [busyAction,setBusyAction]=useState('');const [status,setStatus]=useState(null);const [liveMenu,setLiveMenu]=useState(menu);const [paymentMessage,setPaymentMessage]=useState('');const [feedbackType,setFeedbackType]=useState('comment');const [feedbackMessage,setFeedbackMessage]=useState('');const [employeeName,setEmployeeName]=useState('');const [feedbackNotice,setFeedbackNotice]=useState('');
   const total=Object.values(cart).reduce((sum,row)=>sum+Number(row.item.price)*row.quantity,0);
+  const cartCount=Object.values(cart).reduce((sum,row)=>sum+row.quantity,0);
   async function loadOrders(){try{setStatus(await api(`/api/table/${config.qr}/orders/`));setError('');}catch(e){setError(e.message);}}
   async function refreshMenu(){try{const data=await api(`/api/menu/${config.qr}/`);setLiveMenu(data.items);}catch(e){setError(e.message);}}
   useEffect(()=>{loadOrders();const timer=setInterval(loadOrders,4000);const menuTimer=setInterval(refreshMenu,20000);return()=>{clearInterval(timer);clearInterval(menuTimer);};},[]);
@@ -33,7 +40,8 @@ function DinerContent({config,menu}){
   async function payMpesa(){setBusyAction('payment');setError('');setPaymentMessage('');try{const result=await api(`/api/table/${config.qr}/payments/mpesa/`,{method:'POST',body:JSON.stringify({phone})});setPaymentMessage(result.message);await loadOrders();}catch(e){setError(e.message);}finally{setBusyAction('');}}
   async function sendFeedback(event){event.preventDefault();setBusyAction('feedback');setError('');setFeedbackNotice('');try{const result=await api(`/api/table/${config.qr}/feedback/`,{method:'POST',body:JSON.stringify({feedback_type:feedbackType,message:feedbackMessage,employee_name:employeeName,customer_name:customerName})});setFeedbackNotice(result.message);setFeedbackMessage('');setEmployeeName('');}catch(e){setError(e.message);}finally{setBusyAction('');}}
   const categories=[...new Set(liveMenu.map(item=>item.category))];
-  return <main className="diner-wrap"><section className="diner-hero diner-hero-art">
+  const venue=config.venueType||'restaurant';const isDrinksVenue=['pub','club'].includes(venue);
+  return <main className="diner-wrap"><section className={`diner-hero diner-hero-art ${isDrinksVenue?'diner-hero-drinks':''}`}>
   <div className="diner-hero-top">
     <a className="diner-hero-brand" href="#menu-list" aria-label={config.restaurant + " menu"}>
       {config.logo&&<img src={config.logo} alt=""/>}
@@ -42,22 +50,23 @@ function DinerContent({config,menu}){
     <a className="diner-order-cta" href="#menu-list"><span aria-hidden="true">●</span> Order Now</a>
   </div>
   <div className="diner-hero-copy">
-    <h1>Eat good. Feel great</h1>
+    <h1>{isDrinksVenue?'Good drinks. Good company.':'Eat good. Feel great'}</h1>
     <p className="diner-restaurant-name">{config.restaurant}</p>
-    <p>Your next feast is just a click <em>away</em></p>
+    <p>{isDrinksVenue?'Your next round is just a click':'Your next order is just a click'} <em>away</em></p>
     <span className="diner-hero-swoosh" aria-hidden="true"/>
   </div>
-  <div className="diner-food-collage" aria-hidden="true">
+  {!isDrinksVenue&&<div className="diner-food-collage" aria-hidden="true">
     <div className="diner-food diner-food-main"><img src="/static/images/image-1.png" alt=""/></div>
     <div className="diner-food diner-food-left"><img src="/static/images/image-2.png" alt=""/></div>
     <div className="diner-food diner-food-right"><img src="/static/images/image-3.png" alt=""/></div>
     <div className="diner-food diner-food-bottom"><img src="/static/images/image-4.png" alt=""/></div>
-  </div>
-</section><div id="menu-list"><nav className="menu-tabs"><button onClick={()=>setPage('menu')}>Menu</button><button onClick={()=>setPage('cart')}>Your order ({Object.values(cart).reduce((a,x)=>a+x.quantity,0)})</button><button onClick={()=>setPage('tracker')}>Payment &amp; orders</button></nav>
+  </div>}
+</section><div id="menu-list"><nav className="menu-tabs"><button onClick={()=>setPage('menu')}>Menu</button><button onClick={()=>setPage('cart')}>View order ({cartCount})</button><button onClick={()=>setPage('tracker')}>Track order &amp; pay</button></nav>
+    {page==='menu'&&cartCount>0&&<div className="cart-next-step"><div><strong>{cartCount} {cartCount===1?'item':'items'} in your order</strong><span>KSh {total.toFixed(2)}</span></div><button className="button" onClick={()=>setPage('cart')}>View order and continue</button></div>}
     {error&&<ErrorMessage message={error} retry={loadOrders}/>}
-    {page==='menu'&&<>{categories.map(category=><section key={category} className="section-gap"><h2>{category}</h2><div className="item-grid">{liveMenu.filter(item=>item.category===category).map(item=><ItemCard key={item.id} item={item}/>)}</div></section>)}{!liveMenu.length&&<Skeleton/>}</>}
+    {page==='menu'&&<>{categories.map(category=><section key={category} className="section-gap"><h2>{category}</h2><div className="item-grid">{liveMenu.filter(item=>item.category===category).map(item=><ItemCard key={item.id} item={item}/>)}</div></section>)}{!liveMenu.length&&<EmptyState>This venue has not added any items yet.</EmptyState>}</>}
     {page==='cart'&&<section className="section-gap"><h2>Your order</h2>{Object.values(cart).map(row=><article className="order-card" key={row.item.id}><div className="row-between"><strong>{row.item.name}</strong><strong>KSh {Number(row.item.price)*row.quantity}</strong></div><div className="quantity-controls"><button aria-label="Decrease quantity" onClick={()=>setCart({...cart,[row.item.id]:{...row,quantity:Math.max(0,row.quantity-1)}})}>−</button><span>{row.quantity}</span><button aria-label="Increase quantity" onClick={()=>setCart({...cart,[row.item.id]:{...row,quantity:row.quantity+1}})}>+</button><label>Note <input value={row.note} onChange={e=>setCart({...cart,[row.item.id]:{...row,note:e.target.value}})}/></label></div></article>)}
-      {!Object.keys(cart).length&&<EmptyState>Your cart is empty.</EmptyState>}<label>Order note<textarea value={orderNote} onChange={e=>setOrderNote(e.target.value)}/></label>
+      {!Object.keys(cart).length&&<EmptyState>Your order is empty.</EmptyState>}<label>Order note<textarea value={orderNote} onChange={e=>setOrderNote(e.target.value)}/></label>
       <label>Name (optional)<input value={customerName} onChange={e=>setCustomerName(e.target.value)} /></label><label>Phone for order history and rewards (optional)<input inputMode="tel" placeholder="0712345678" value={phone} onChange={e=>setPhone(e.target.value)} /></label>
       <p>Total <strong>KSh {total.toFixed(2)}</strong></p><button className="button" disabled={Boolean(busyAction)||!total} onClick={place}>{busyAction==='order'?'Placing order…':'Place order'}</button></section>}
     {page==='tracker'&&<section className="section-gap"><h2>Your table</h2>{status?.orders?.map(order=><article className="order-card" key={order.id}><div className="row-between"><h3>Order #{order.id}</h3><span className="badge complete">{order.status}</span></div><p>Time since order: <OrderClock createdAt={order.created_at}/></p><div className="status-steps">{['received','preparing','ready','served'].map(step=><span key={step} className={`status-step ${['received','preparing','ready','served'].indexOf(order.status)>=['received','preparing','ready','served'].indexOf(step)?'active':''}`}>{step}</span>)}</div><ul>{order.items.map((item,index)=><li key={index}>{item.quantity} × {item.name}</li>)}</ul></article>)}
@@ -69,4 +78,4 @@ function DinerContent({config,menu}){
     </section>}
     </div></main>;
 }
-export default function DinerApp({config}){const menu=JSON.parse(document.getElementById('diner-menu')?.textContent||'[]');return <CartProvider><DinerContent config={config} menu={menu}/></CartProvider>;}
+export default function DinerApp({config}){const root=document.getElementById('menu');const menu=JSON.parse(document.getElementById('diner-menu')?.textContent||'[]');const venueConfig={...config,venueType:root?.dataset.venueType||'restaurant',sections:(root?.dataset.sections||'').split('|').filter(Boolean)};return <CartProvider><DinerContent config={venueConfig} menu={menu}/></CartProvider>;}

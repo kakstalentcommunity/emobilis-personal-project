@@ -23,9 +23,23 @@ class StaffCreateForm(forms.Form):
         password=self.cleaned_data['password'];validate_password(password);return password
 
 class RestaurantBrandForm(forms.ModelForm):
+    service_sections=forms.MultipleChoiceField(choices=[],required=False,widget=forms.CheckboxSelectMultiple,label='Services to offer')
     class Meta:
         model=Restaurant
-        fields=['name','phone','logo_url']
+        fields=['name','venue_type','phone','logo_url']
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        choices=[('food','Food and meals'),('drink','Drinks'),('other','Other menu items or room service')]
+        self.fields['service_sections'].choices=choices
+        if self.instance and self.instance.pk:
+            self.initial['service_sections']=self.instance.service_sections or ['food','drink','other']
+        else:
+            self.initial['service_sections']=['food']
+    def save(self,commit=True):
+        restaurant=super().save(commit=False)
+        restaurant.service_sections=self.cleaned_data.get('service_sections',[])
+        if commit:restaurant.save()
+        return restaurant
 
 @role_required('owner')
 def manage_staff(request):

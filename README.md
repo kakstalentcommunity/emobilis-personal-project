@@ -1,3 +1,7 @@
 # TableTap
 
-TableTap is a small QR ordering app for a restaurant. Guests scan a table card, browse the menu and send an order. Kitchen staff update each order; waiters serve dishes and record cash or manually confirmed M-Pesa payments. Owners manage the menu and tables and view sales insights.
+TableTap supports restaurants, pubs and bars, liquor clubs, hotels, and mixed venues. Guests scan a table card, browse the configured menu, and send an order. Kitchen and service staff use the same order flow for food, drinks, or other venue offerings. Owners manage venue services, menu items, tables, and sales reports.
+
+## Venue types and services
+
+Each tenant can configure its venue type and available services in **Staff → Venue**. Create menu sections as Food, Drinks, or Other, then choose which service types guests can order. The guest QR menu and checkout use the same steps for every venue; the visible menu and welcome wording follow the venue configuration. Existing venues with no service types selected continue to show all their current categories until an owner saves a selection.

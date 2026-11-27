@@ -30,7 +30,9 @@ def _order_dict(order): return {'id':order.id,'status':order.status,'note':order
 def diner(request,qr_code):
     table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
     session,_=TableSession.objects.get_or_create(table=table,status='open',defaults={'guests':1})
-    items=[{'id':item.id,'name':item.name,'description':item.description,'allergens':item.allergen_info,'dietary':item.dietary_info,'price':str(item.price),'image_url':item.image.url if item.image else item.image_url,'available':item.is_available and (item.stock_quantity is None or item.stock_quantity>0),'prep_minutes':item.prep_minutes,'category':item.category.name,'category_id':item.category_id} for item in __import__('menu.models',fromlist=['MenuItem']).MenuItem.objects.filter(category__restaurant=table.restaurant).select_related('category').order_by('category__sort_order','name')]
+    menu_models=__import__('menu.models',fromlist=['MenuItem','Category']);category_query=menu_models.Category.objects.filter(restaurant=table.restaurant)
+    if table.restaurant.service_sections:category_query=category_query.filter(service_type__in=table.restaurant.service_sections)
+    items=[{'id':item.id,'name':item.name,'description':item.description,'allergens':item.allergen_info,'dietary':item.dietary_info,'price':str(item.price),'image_url':item.image.url if item.image else item.image_url,'available':item.is_available and (item.stock_quantity is None or item.stock_quantity>0),'prep_minutes':item.prep_minutes,'category':item.category.name,'category_id':item.category_id,'service_type':item.category.service_type} for item in menu_models.MenuItem.objects.filter(category__in=category_query).select_related('category').order_by('category__sort_order','name')]
     return render(request,'orders/diner.html',{'table':table,'session':session,'menu_json':items,'diner_restaurant':table.restaurant})
 
 @require_GET

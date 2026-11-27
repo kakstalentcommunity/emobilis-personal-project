@@ -9,7 +9,7 @@ from .models import Category, MenuItem
 @role_required('owner','waiter')
 def manage_menu(request):
     restaurant=restaurant_for(request.user)
-    return render(request,'menu/list.html',{'categories':Category.objects.filter(restaurant=restaurant).prefetch_related('items')})
+    return render(request,'menu/list.html',{'categories':Category.objects.filter(restaurant=restaurant).prefetch_related('items'),'venue_type':restaurant.venue_type})
 
 @role_required('owner','waiter')
 def item_form(request, pk=None):
@@ -61,5 +61,8 @@ from django.http import JsonResponse
 def menu_json(request,qr_code):
     from tables.models import DiningTable
     restaurant=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True).restaurant
-    data=[{'id':i.id,'name':i.name,'description':i.description,'allergens':i.allergen_info,'dietary':i.dietary_info,'price':str(i.price),'image_url':i.image.url if i.image else i.image_url,'available':i.is_available and (i.stock_quantity is None or i.stock_quantity>0),'prep_minutes':i.prep_minutes,'category':i.category.name,'category_id':i.category_id} for i in MenuItem.objects.filter(category__restaurant=restaurant).select_related('category').order_by('category__sort_order','name')]
+    category_query=Category.objects.filter(restaurant=restaurant)
+    if restaurant.service_sections:
+        category_query=category_query.filter(service_type__in=restaurant.service_sections)
+    data=[{'id':i.id,'name':i.name,'description':i.description,'allergens':i.allergen_info,'dietary':i.dietary_info,'price':str(i.price),'image_url':i.image.url if i.image else i.image_url,'available':i.is_available and (i.stock_quantity is None or i.stock_quantity>0),'prep_minutes':i.prep_minutes,'category':i.category.name,'category_id':i.category_id,'service_type':i.category.service_type} for i in MenuItem.objects.filter(category__in=category_query).select_related('category').order_by('category__sort_order','name')]
     return JsonResponse({'items':data})

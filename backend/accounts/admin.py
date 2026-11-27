@@ -2,7 +2,8 @@ from django.contrib import admin
 from .models import StaffProfile, Restaurant, Customer
 @admin.register(Restaurant)
 class RestaurantAdmin(admin.ModelAdmin):
-    list_display=('name','slug','daraja_environment','created_at')
+    list_display=('name','venue_type','slug','daraja_environment','created_at')
+    list_filter=('venue_type','daraja_environment')
     prepopulated_fields={'slug':('name',)}
 @admin.register(StaffProfile)
 class StaffProfileAdmin(admin.ModelAdmin):

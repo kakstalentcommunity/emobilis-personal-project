@@ -3,10 +3,14 @@ from accounts.models import Restaurant
 class Category(models.Model):
     restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, related_name='categories', null=True)
     name = models.CharField(max_length=80)
+    service_type = models.CharField(max_length=16,choices=[('food','Food'),('drink','Drink'),('other','Other')],default='food')
     sort_order = models.PositiveIntegerField(default=0)
     class Meta:
         ordering = ['sort_order','name']
         constraints = [models.UniqueConstraint(fields=['restaurant','name'], name='unique_category_per_restaurant')]
+    SERVICE_TYPES=[('food','Food'),('drink','Drink'),('other','Other')]
+    @property
+    def service_label(self): return dict(self.SERVICE_TYPES).get(self.service_type,'Other')
     def __str__(self): return self.name
 class MenuItem(models.Model):
     category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name='items')
