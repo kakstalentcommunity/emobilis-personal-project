@@ -35,5 +35,5 @@ class TenantSubscriptionMiddleware:
             if request.path.startswith('/api/'):
                 from django.http import JsonResponse
                 return JsonResponse({'error':'This venue is temporarily unavailable. Please contact the business owner.'},status=503)
-            return render(request,'accounts/service_unavailable.html',{'restaurant':restaurant},status=503)
+            return render(request,'accounts/service_unavailable.html',{'restaurant':restaurant,'diner_restaurant':restaurant,'customer_page':True},status=503)
         return None

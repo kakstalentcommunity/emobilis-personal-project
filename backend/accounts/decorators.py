@@ -17,7 +17,7 @@ def role_required(*roles, api=False):
                 return JsonResponse({'error':'This staff account is not assigned to a restaurant.'}, status=403) if api else HttpResponseForbidden('This staff account is not assigned to a restaurant.')
             if not request.user.is_superuser and not profile.restaurant.can_operate:
                 from django.shortcuts import render
-                return render(request,'accounts/service_unavailable.html',{'restaurant':profile.restaurant},status=503) if not api else JsonResponse({'error':'This venue account is currently inactive. Please contact TableTap support.'},status=503)
+                return render(request,'accounts/service_unavailable.html',{'restaurant':profile.restaurant,'diner_restaurant':profile.restaurant,'customer_page':True},status=503) if not api else JsonResponse({'error':'This venue account is currently inactive. Please contact TableTap support.'},status=503)
             return view(request, *args, **kwargs)
         return wrapped
     return decorate
