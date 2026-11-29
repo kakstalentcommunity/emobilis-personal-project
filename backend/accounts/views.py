@@ -55,7 +55,7 @@ def manage_staff(request):
 @role_required('owner')
 def restaurant_settings(request):
     restaurant=restaurant_for(request.user)
-    form=RestaurantBrandForm(request.POST or None,instance=restaurant)
+    form=RestaurantBrandForm(request.POST or None,request.FILES or None,instance=restaurant)
     if request.method=='POST' and form.is_valid():
         form.save();messages.success(request,'Restaurant details saved.');return redirect('accounts:restaurant_settings')
     return render(request,'accounts/restaurant_settings.html',{'form':form,'restaurant':restaurant})

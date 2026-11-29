@@ -8,7 +8,7 @@ from . import metrics
 from .insights import generate_insights
 from .metrics import period_report as build_period_report
 @role_required('owner')
-def dashboard(request):return render(request,'analytics/dashboard.html')
+def dashboard(request):return render(request,'analytics/dashboard.html',{'restaurant':restaurant_for(request.user)})
 def _days(request):
     try:return max(7,min(60,int(request.GET.get('days',30))))
     except ValueError:return 30
