@@ -10,6 +10,9 @@ class Restaurant(models.Model):
     service_sections = models.JSONField(default=list,blank=True,help_text='Menu section names shown to guests, in display order. Example: Food, Drinks.')
     logo_data = models.BinaryField(blank=True,default=bytes)
     logo_content_type = models.CharField(max_length=32,blank=True,default='')
+    # Retain the legacy column during rolling deployments so instances still
+    # running the previous release can query Restaurant without a schema error.
+    logo = models.ImageField(upload_to='business-logos/',blank=True,editable=False)
     phone = models.CharField(max_length=20, blank=True)
     logo_url = models.URLField(blank=True, help_text='Public URL of your restaurant logo.')
     is_enabled = models.BooleanField(default=True)
