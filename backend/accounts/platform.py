@@ -87,7 +87,7 @@ def business_list(request):
 @platform_admin
 @transaction.atomic
 def business_create(request):
-    form=BusinessCreateForm(request.POST or None)
+    form=BusinessCreateForm(request.POST or None,request.FILES or None)
     if request.method=='POST' and form.is_valid():
         data=form.cleaned_data
         base=slugify(data['restaurant_name']) or 'venue';slug=base;index=2
