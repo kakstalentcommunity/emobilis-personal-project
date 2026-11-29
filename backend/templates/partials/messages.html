@@ -1,1 +1,1 @@
-{% if messages %}<section class="messages" aria-live="polite">{% for message in messages %}<p class="message">{{ message }}</p>{% empty %}{% endfor %}</section>{% endif %}
+{% if messages %}<section class="messages" aria-live="polite" role="status">{% for message in messages %}<p class="message{% if 'success' in message.tags %} message-success{% endif %}">{{ message }}</p>{% endfor %}</section>{% endif %}

@@ -2,12 +2,13 @@ from django.conf import settings
 from django.db import models
 
 class Restaurant(models.Model):
-    VENUE_TYPES = [('restaurant','Restaurant'),('pub','Pub / bar'),('club','Liquor club'),('hotel','Hotel'),('mixed','Restaurant and bar')]
+    VENUE_TYPES = [('restaurant','Restaurant'),('cafe','Cafe'),('pub','Pub / bar'),('club','Liquor club'),('hotel','Hotel'),('mixed','Restaurant and bar')]
     SUBSCRIPTION_STATUSES = [('trial','Trial'),('active','Active'),('past_due','Past due'),('suspended','Suspended'),('cancelled','Cancelled')]
     name = models.CharField(max_length=120, unique=True)
     slug = models.SlugField(max_length=140, unique=True)
     venue_type = models.CharField(max_length=20,choices=VENUE_TYPES,default='restaurant')
     service_sections = models.JSONField(default=list,blank=True,help_text='Menu section names shown to guests, in display order. Example: Food, Drinks.')
+    logo = models.ImageField(upload_to='business-logos/',blank=True)
     phone = models.CharField(max_length=20, blank=True)
     logo_url = models.URLField(blank=True, help_text='Public URL of your restaurant logo.')
     is_enabled = models.BooleanField(default=True)

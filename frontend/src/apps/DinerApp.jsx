@@ -40,8 +40,8 @@ function DinerContent({config,menu}){
   async function payMpesa(){setBusyAction('payment');setError('');setPaymentMessage('');try{const result=await api(`/api/table/${config.qr}/payments/mpesa/`,{method:'POST',body:JSON.stringify({phone})});setPaymentMessage(result.message);await loadOrders();}catch(e){setError(e.message);}finally{setBusyAction('');}}
   async function sendFeedback(event){event.preventDefault();setBusyAction('feedback');setError('');setFeedbackNotice('');try{const result=await api(`/api/table/${config.qr}/feedback/`,{method:'POST',body:JSON.stringify({feedback_type:feedbackType,message:feedbackMessage,employee_name:employeeName,customer_name:customerName})});setFeedbackNotice(result.message);setFeedbackMessage('');setEmployeeName('');}catch(e){setError(e.message);}finally{setBusyAction('');}}
   const categories=[...new Set(liveMenu.map(item=>item.category))];
-  const venue=config.venueType||'restaurant';const isDrinksVenue=['pub','club'].includes(venue);
-  return <main className="diner-wrap"><section className={`diner-hero diner-hero-art ${isDrinksVenue?'diner-hero-drinks':''}`}>
+  const venue=config.venueType||'restaurant';const isPub=['pub','club'].includes(venue);const isCafe=venue==='cafe';const isMixed=venue==='mixed';
+  const hero=(drinks=false)=><section className={`diner-hero diner-hero-art ${drinks?'diner-hero-drinks':''} ${drinks?'diner-hero-pub':''}`}>
   <div className="diner-hero-top">
     <a className="diner-hero-brand" href="#menu-list" aria-label={config.restaurant + " menu"}>
       {config.logo&&<img src={config.logo} alt=""/>}
@@ -50,18 +50,21 @@ function DinerContent({config,menu}){
     <a className="diner-order-cta" href="#menu-list"><span aria-hidden="true">●</span> Order Now</a>
   </div>
   <div className="diner-hero-copy">
-    <h1>{isDrinksVenue?'Good drinks. Good company.':'Eat good. Feel great'}</h1>
+    <h1>{drinks?'Good drinks. Good company.':'Eat good. Feel great'}</h1>
     <p className="diner-restaurant-name">{config.restaurant}</p>
-    <p>{isDrinksVenue?'Your next round is just a click':'Your next order is just a click'} <em>away</em></p>
+    <p>{drinks?'Your next round is just a click':'Your next order is just a click'} <em>away</em></p>
     <span className="diner-hero-swoosh" aria-hidden="true"/>
   </div>
-  {!isDrinksVenue&&<div className="diner-food-collage" aria-hidden="true">
+  {!drinks&&<div className="diner-food-collage" aria-hidden="true">
     <div className="diner-food diner-food-main"><img src="/static/images/image-1.png" alt=""/></div>
     <div className="diner-food diner-food-left"><img src="/static/images/image-2.png" alt=""/></div>
     <div className="diner-food diner-food-right"><img src="/static/images/image-3.png" alt=""/></div>
     <div className="diner-food diner-food-bottom"><img src="/static/images/image-4.png" alt=""/></div>
   </div>}
-</section><div id="menu-list"><nav className="menu-tabs"><button onClick={()=>setPage('menu')}>Menu</button><button onClick={()=>setPage('cart')}>View order ({cartCount})</button><button onClick={()=>setPage('tracker')}>Track order &amp; pay</button></nav>
+  {drinks&&<div className="diner-pub-scene" aria-hidden="true"><div className="diner-pub-grid"/><div className="diner-pub-glow"/><div className="diner-pub-glass">◉</div><div className="diner-pub-shelf diner-pub-shelf-left">♟</div><div className="diner-pub-shelf diner-pub-shelf-right">♜</div><div className="diner-pub-caption"><span>AUTHENTIC</span><strong className="diner-pub-business-name">{config.restaurant}</strong><small>FINEST　 NO. 07　 QUALITY</small></div></div>}
+</section>;
+  const cafeLayout=<section className="cafe-layout"><section className="cafe-hero"><div className="cafe-top"><span className="cafe-mark">{config.restaurant}</span><a className="cafe-reserve" href="#menu-list">View Menu</a></div><div className="cafe-copy"><p>FRESHLY BREWED · MADE WITH CARE</p><h1>Every Cup Tells A Story</h1><span>Specialty coffee made with precision in a modern urban atmosphere.</span><a href="#menu-list">View Menu</a></div><div className="cafe-cup" aria-hidden="true"><span/><b>{config.restaurant}</b></div></section><section className="cafe-previews"><h2>Menu Previews</h2><div className="cafe-preview-grid">{(categories.length?categories.slice(0,3):['Espresso','Mocha Latte','Signature Cappuccino']).map((category,index)=><article key={category}><span className={`cafe-preview-cup cup-${index+1}`} aria-hidden="true">☕</span><strong>{category}</strong></article>)}</div></section><section className="cafe-interior"><h2>Interior &amp; Craftsmanship</h2><div><article><span>WARM LIGHT · SLOW MOMENTS</span><strong>A place to stay awhile</strong></article><article><span>ROASTED FRESH DAILY</span><strong>Craft in every cup</strong></article></div></section></section>;
+  return <main className="diner-wrap">{isCafe?cafeLayout:isMixed?<div className="diner-mixed-heroes">{hero(false)}{hero(true)}</div>:hero(isPub)}<div id="menu-list"><nav className="menu-tabs"><button onClick={()=>setPage('menu')}>Menu</button><button onClick={()=>setPage('cart')}>View order ({cartCount})</button><button onClick={()=>setPage('tracker')}>Track order &amp; pay</button></nav>
     {page==='menu'&&cartCount>0&&<div className="cart-next-step"><div><strong>{cartCount} {cartCount===1?'item':'items'} in your order</strong><span>KSh {total.toFixed(2)}</span></div><button className="button" onClick={()=>setPage('cart')}>View order and continue</button></div>}
     {error&&<ErrorMessage message={error} retry={loadOrders}/>}
     {page==='menu'&&<>{categories.map(category=><section key={category} className="section-gap"><h2>{category}</h2><div className="item-grid">{liveMenu.filter(item=>item.category===category).map(item=><ItemCard key={item.id} item={item}/>)}</div></section>)}{!liveMenu.length&&<EmptyState>This venue has not added any items yet.</EmptyState>}</>}

@@ -2,6 +2,7 @@ from django.contrib import admin
 from .models import StaffProfile, Restaurant, Customer
 @admin.register(Restaurant)
 class RestaurantAdmin(admin.ModelAdmin):
+    exclude=('logo_url',)
     list_display=('name','venue_type','subscription_status','is_enabled','subscription_ends_at','daraja_environment','created_at')
     list_filter=('venue_type','subscription_status','is_enabled','daraja_environment')
     search_fields=('name','slug','phone')
