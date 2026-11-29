@@ -42,7 +42,7 @@ class BusinessCreateForm(forms.Form):
     restaurant_name=forms.CharField(max_length=120,label='Business name')
     venue_type=forms.ChoiceField(choices=Restaurant.VENUE_TYPES)
     phone=forms.CharField(max_length=20,required=False)
-    logo=forms.ImageField(required=False,label='Business logo')
+    logo=forms.ImageField(required=False,label='Business logo',widget=forms.ClearableFileInput(attrs={'accept':'image/*'}))
     subscription_plan=forms.CharField(max_length=80,initial='Standard')
     subscription_status=forms.ChoiceField(choices=Restaurant.SUBSCRIPTION_STATUSES,initial='trial')
     owner_username=forms.CharField(max_length=150)
@@ -56,6 +56,10 @@ class BusinessCreateForm(forms.Form):
         password=self.cleaned_data['owner_password']
         validate_password(password)
         return password
+    def clean_logo(self):
+        logo=self.cleaned_data.get('logo')
+        if logo and logo.size>2*1024*1024:raise forms.ValidationError('Choose a logo smaller than 2 MB.')
+        return logo
     def clean_restaurant_name(self):
         value=self.cleaned_data['restaurant_name'].strip()
         if Restaurant.objects.filter(name__iexact=value).exists():raise forms.ValidationError('A business with this name already exists.')
@@ -89,7 +93,8 @@ def business_create(request):
         base=slugify(data['restaurant_name']) or 'venue';slug=base;index=2
         while Restaurant.objects.filter(slug=slug).exists():slug=f'{base}-{index}';index+=1
         sections={'restaurant':['food','drink','other'],'cafe':['drink'],'pub':['drink'],'club':['drink'],'hotel':['food','drink','other'],'mixed':['food','drink','other']}[data['venue_type']]
-        restaurant=Restaurant.objects.create(name=data['restaurant_name'],slug=slug,venue_type=data['venue_type'],phone=data['phone'],logo=data['logo'],subscription_plan=data['subscription_plan'],subscription_status=data['subscription_status'],service_sections=sections)
+        logo=data['logo']
+        restaurant=Restaurant.objects.create(name=data['restaurant_name'],slug=slug,venue_type=data['venue_type'],phone=data['phone'],logo_data=logo.read() if logo else b'',logo_content_type=(logo.content_type or 'image/png') if logo else '',subscription_plan=data['subscription_plan'],subscription_status=data['subscription_status'],service_sections=sections)
         owner=User.objects.create_user(username=data['owner_username'],email=data['owner_email'],password=data['owner_password'])
         StaffProfile.objects.create(user=owner,role='owner',restaurant=restaurant)
         messages.success(request,f'Business "{restaurant.name}" and its owner account were created successfully.')

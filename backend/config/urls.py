@@ -11,7 +11,14 @@ def health(request):
     except Exception:
         return JsonResponse({'status':'unavailable'},status=503)
     return JsonResponse({'status':'ok'})
-def home(request): return render(request,'home.html')
+def home(request):
+    restaurant=None
+    if request.user.is_authenticated:
+        profile=getattr(request.user,'staffprofile',None)
+        if profile:restaurant=profile.restaurant
+    if restaurant:
+        return render(request,'home.html',{'venue_home':restaurant,'menu_json':[]})
+    return render(request,'home.html')
 def not_found(request, exception): return render(request,'404.html',status=404)
 def server_error(request): return render(request,'500.html',status=500)
 handler404 = 'config.urls.not_found'

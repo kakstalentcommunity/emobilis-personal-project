@@ -10,7 +10,7 @@ def role_required(*roles, api=False):
         def wrapped(request, *args, **kwargs):
             if not request.user.is_authenticated:
                 return JsonResponse({'error':'Authentication required'}, status=403) if api else redirect_to_login(request.get_full_path(), reverse('accounts:login'))
-            profile = getattr(request.user, 'staffprofile', None)
+            profile = getattr(request.user, 'staffprofile',None)
             if not (not request.user.is_superuser and profile and profile.role in roles):
                 return JsonResponse({'error':'Permission denied'}, status=403) if api else HttpResponseForbidden('You do not have access to this page.')
             if not request.user.is_superuser and not profile.restaurant_id:

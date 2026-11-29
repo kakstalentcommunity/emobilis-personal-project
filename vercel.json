@@ -1,4 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm --prefix frontend ci && npm --prefix frontend run build && node -e \"require('fs').mkdirSync('public',{recursive:true});require('fs').cpSync('backend/static','public/static',{recursive:true})\""
+  "buildCommand": "python -m pip install -r backend/requirements.txt && python backend/manage.py migrate --noinput && npm --prefix frontend ci && npm --prefix frontend run build && node -e \"require('fs').mkdirSync('public',{recursive:true});require('fs').cpSync('backend/static','public/static',{recursive:true})\""
 }
