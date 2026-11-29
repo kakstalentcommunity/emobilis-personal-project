@@ -10,6 +10,7 @@ from django.shortcuts import render
 from django.shortcuts import get_object_or_404
 from django.http import HttpResponse, HttpResponseNotFound
 from accounts.decorators import role_required
+from accounts.branding import store_business_logo
 from .models import StaffProfile, Restaurant
 from accounts.tenancy import restaurant_for
 
@@ -26,7 +27,7 @@ class StaffCreateForm(forms.Form):
 
 class RestaurantBrandForm(forms.ModelForm):
     service_sections=forms.MultipleChoiceField(choices=[('food','Food and meals'),('drink','Drinks'),('other','Other menu items or room service')],required=False,widget=forms.CheckboxSelectMultiple,label='Services to offer')
-    logo_upload=forms.ImageField(required=False,label='Upload business logo',widget=forms.ClearableFileInput(attrs={'accept':'image/*'}))
+    logo_upload=forms.ImageField(required=False,label='Upload business logo (PNG, JPEG or WebP; max 4 MB)',widget=forms.ClearableFileInput(attrs={'accept':'image/png,image/jpeg,image/webp'}))
     class Meta:
         model=Restaurant
         fields=['name','venue_type','phone']
@@ -42,14 +43,13 @@ class RestaurantBrandForm(forms.ModelForm):
         restaurant.service_sections=self.cleaned_data.get('service_sections',[])
         logo=self.cleaned_data.get('logo_upload')
         if logo:
-            restaurant.logo_data=logo.read()
-            restaurant.logo_content_type=logo.content_type or 'image/png'
+            restaurant.logo_data,restaurant.logo_content_type=store_business_logo(logo)
         if commit:restaurant.save()
         return restaurant
     def clean_logo_upload(self):
         logo=self.cleaned_data.get('logo_upload')
-        if logo and logo.size>2*1024*1024:
-            raise forms.ValidationError('Choose a logo smaller than 2 MB.')
+        if logo and logo.size>4*1024*1024:
+            raise forms.ValidationError('Choose a logo smaller than 4 MB.')
         return logo
 
 @role_required('owner')
@@ -67,7 +67,9 @@ def restaurant_settings(request):
     restaurant=restaurant_for(request.user)
     form=RestaurantBrandForm(request.POST or None,request.FILES or None,instance=restaurant)
     if request.method=='POST' and form.is_valid():
-        form.save();messages.success(request,'Restaurant details saved.');return redirect('accounts:restaurant_settings')
+        restaurant=form.save()
+        messages.success(request,'Venue details and logo saved.' if form.cleaned_data.get('logo_upload') else 'Restaurant details saved.')
+        return redirect('accounts:restaurant_settings')
     return render(request,'accounts/restaurant_settings.html',{'form':form,'restaurant':restaurant})
 
 def business_logo(request,slug):
@@ -75,7 +77,8 @@ def business_logo(request,slug):
     if not restaurant.logo_data:return HttpResponseNotFound()
     content_type=restaurant.logo_content_type if restaurant.logo_content_type in {'image/png','image/jpeg','image/gif','image/webp','image/bmp'} else 'application/octet-stream'
     response=HttpResponse(bytes(restaurant.logo_data),content_type=content_type)
-    response['Cache-Control']='public, max-age=300'
+    # Logo uploads replace the same URL; don't let browser/CDN caching hide a new logo.
+    response['Cache-Control']='no-store, max-age=0'
     response['X-Content-Type-Options']='nosniff'
     return response
 

@@ -12,6 +12,7 @@ from django.utils.text import slugify
 from django import forms
 
 from .models import Restaurant, StaffProfile
+from .branding import store_business_logo
 
 User=get_user_model()
 
@@ -42,7 +43,7 @@ class BusinessCreateForm(forms.Form):
     restaurant_name=forms.CharField(max_length=120,label='Business name')
     venue_type=forms.ChoiceField(choices=Restaurant.VENUE_TYPES)
     phone=forms.CharField(max_length=20,required=False)
-    logo=forms.ImageField(required=False,label='Business logo',widget=forms.ClearableFileInput(attrs={'accept':'image/*'}))
+    logo=forms.ImageField(required=False,label='Business logo (PNG, JPEG or WebP; max 4 MB)',widget=forms.ClearableFileInput(attrs={'accept':'image/png,image/jpeg,image/webp'}))
     subscription_plan=forms.CharField(max_length=80,initial='Standard')
     subscription_status=forms.ChoiceField(choices=Restaurant.SUBSCRIPTION_STATUSES,initial='trial')
     owner_username=forms.CharField(max_length=150)
@@ -58,7 +59,7 @@ class BusinessCreateForm(forms.Form):
         return password
     def clean_logo(self):
         logo=self.cleaned_data.get('logo')
-        if logo and logo.size>2*1024*1024:raise forms.ValidationError('Choose a logo smaller than 2 MB.')
+        if logo and logo.size>4*1024*1024:raise forms.ValidationError('Choose a logo smaller than 4 MB.')
         return logo
     def clean_restaurant_name(self):
         value=self.cleaned_data['restaurant_name'].strip()
@@ -67,9 +68,22 @@ class BusinessCreateForm(forms.Form):
 
 class SubscriptionForm(forms.ModelForm):
     subscription_ends_at=forms.DateTimeField(required=False,input_formats=['%Y-%m-%dT%H:%M'],widget=forms.DateTimeInput(attrs={'type':'datetime-local'},format='%Y-%m-%dT%H:%M'))
+    logo_upload=forms.ImageField(required=False,label='Replace business logo (PNG, JPEG or WebP; max 4 MB)',widget=forms.ClearableFileInput(attrs={'accept':'image/png,image/jpeg,image/webp'}))
     class Meta:
         model=Restaurant
         fields=['subscription_plan','subscription_status','subscription_ends_at','is_enabled','admin_notes']
+    def clean_logo_upload(self):
+        logo=self.cleaned_data.get('logo_upload')
+        if logo and logo.size>4*1024*1024:
+            raise forms.ValidationError('Choose a logo smaller than 4 MB.')
+        return logo
+    def save(self,commit=True):
+        restaurant=super().save(commit=False)
+        logo=self.cleaned_data.get('logo_upload')
+        if logo:
+            restaurant.logo_data,restaurant.logo_content_type=store_business_logo(logo)
+        if commit:restaurant.save()
+        return restaurant
 
 @platform_admin
 def dashboard(request):
@@ -94,7 +108,8 @@ def business_create(request):
         while Restaurant.objects.filter(slug=slug).exists():slug=f'{base}-{index}';index+=1
         sections={'restaurant':['food','drink','other'],'cafe':['drink'],'pub':['drink'],'club':['drink'],'hotel':['food','drink','other'],'mixed':['food','drink','other']}[data['venue_type']]
         logo=data['logo']
-        restaurant=Restaurant.objects.create(name=data['restaurant_name'],slug=slug,venue_type=data['venue_type'],phone=data['phone'],logo_data=logo.read() if logo else b'',logo_content_type=(logo.content_type or 'image/png') if logo else '',subscription_plan=data['subscription_plan'],subscription_status=data['subscription_status'],service_sections=sections)
+        logo_data,logo_content_type=store_business_logo(logo) if logo else (b'','')
+        restaurant=Restaurant.objects.create(name=data['restaurant_name'],slug=slug,venue_type=data['venue_type'],phone=data['phone'],logo_data=logo_data,logo_content_type=logo_content_type,subscription_plan=data['subscription_plan'],subscription_status=data['subscription_status'],service_sections=sections)
         owner=User.objects.create_user(username=data['owner_username'],email=data['owner_email'],password=data['owner_password'])
         StaffProfile.objects.create(user=owner,role='owner',restaurant=restaurant)
         messages.success(request,f'Business "{restaurant.name}" and its owner account were created successfully.')
@@ -104,10 +119,10 @@ def business_create(request):
 @platform_admin
 def business_detail(request,pk):
     restaurant=get_object_or_404(Restaurant.objects.annotate(staff_count=Count('staff')),pk=pk)
-    form=SubscriptionForm(request.POST or None,instance=restaurant)
+    form=SubscriptionForm(request.POST or None,request.FILES or None,instance=restaurant)
     if request.method=='POST' and form.is_valid():
         obj=form.save()
-        messages.success(request,f'Subscription settings saved for {obj.name}.')
+        messages.success(request,f'Business settings and logo saved for {obj.name}.' if form.cleaned_data.get('logo_upload') else f'Subscription settings saved for {obj.name}.')
         return redirect('platform:business_detail',pk=obj.pk)
     return render(request,'accounts/platform_business_detail.html',{'restaurant':restaurant,'form':form,'staff':restaurant.staff.select_related('user').order_by('role','user__username')})
 
