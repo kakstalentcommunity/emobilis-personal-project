@@ -62,13 +62,10 @@ class BusinessCreateForm(forms.Form):
         return value
 
 class SubscriptionForm(forms.ModelForm):
+    subscription_ends_at=forms.DateTimeField(required=False,input_formats=['%Y-%m-%dT%H:%M'],widget=forms.DateTimeInput(attrs={'type':'datetime-local'},format='%Y-%m-%dT%H:%M'))
     class Meta:
         model=Restaurant
         fields=['subscription_plan','subscription_status','subscription_ends_at','is_enabled','admin_notes']
-        widgets={'subscription_ends_at':forms.DateTimeInput(attrs={'type':'datetime-local'},format='%Y-%m-%dT%H:%M')}
-    def __init__(self,*args,**kwargs):
-        super().__init__(*args,**kwargs)
-        self.fields['subscription_ends_at'].input_formats=['%Y-%m-%dT%H:%M']
 
 @platform_admin
 def dashboard(request):
