@@ -44,31 +44,24 @@ function DinerContent({config,menu}){
   const ownerLanding=config.ownerLanding==='true';
   const heroTarget=config.landing?(ownerLanding?'/owner/menu/':'#venue-info'):'#menu-list';
   const heroAction=config.landing?(ownerLanding?'Manage Menu':'About Us'):'View Menu';
-  const hero=(drinks=false)=><section className={`diner-hero diner-hero-art ${drinks?'diner-hero-drinks diner-hero-pub':''}`}>
+  const hero=(drinks=false)=><section className={`diner-hero diner-photo-hero ${drinks?'diner-hero-drinks':''}`}>
   <div className="diner-hero-top">
     <a className="diner-hero-brand" href={config.landing?'#venue-info':'#menu-list'} aria-label={config.restaurant + " menu"}>
       {config.logo&&<img src={config.logo} alt=""/>}
       <span>{config.restaurant}</span>
     </a>
-    <a className="diner-order-cta" href={heroTarget}><span aria-hidden="true">●</span> {config.landing?heroAction:'Order Now'}</a>
   </div>
   <div className="diner-hero-copy">
-    <h1>{drinks?'Good drinks. Good company.':'Eat good. Feel great'}</h1>
+    <p className="diner-hero-kicker">{drinks?'GOOD DRINKS · GOOD COMPANY':'FRESH FOOD · WARM WELCOME'}</p>
+    <h1>{drinks?'Good drinks. Good company.':'Eat good. Feel great.'}</h1>
     <p className="diner-restaurant-name">{config.restaurant}</p>
-    <p>{drinks?'Your next round is just a click':'Your next order is just a click'} <em>away</em></p>
-    <span className="diner-hero-swoosh" aria-hidden="true"/>
+    <p>{drinks?'Your next round is just a click away.':'Your next order is just a click away.'}</p>
+    <a className="button diner-hero-action" href={heroTarget}>{config.landing?heroAction:'Order now'} <span aria-hidden="true">→</span></a>
   </div>
-  {!drinks&&<div className="diner-food-collage" aria-hidden="true">
-    <div className="diner-food diner-food-main"><img src="/static/images/image-1.png" alt=""/></div>
-    <div className="diner-food diner-food-left"><img src="/static/images/image-2.png" alt=""/></div>
-    <div className="diner-food diner-food-right"><img src="/static/images/image-3.png" alt=""/></div>
-    <div className="diner-food diner-food-bottom"><img src="/static/images/image-4.png" alt=""/></div>
-  </div>}
-  {drinks&&<div className="diner-pub-scene" aria-hidden="true"><div className="diner-pub-grid"/><div className="diner-pub-glow"/><div className="diner-pub-glass">◉</div><div className="diner-pub-shelf diner-pub-shelf-left">♟</div><div className="diner-pub-shelf diner-pub-shelf-right">♜</div><div className="diner-pub-caption"><span>AUTHENTIC</span><strong className="diner-pub-business-name">{config.restaurant}</strong><small>FINEST　 NO. 07　 QUALITY</small></div></div>}
 </section>;
   const cafeLayout=<section className="cafe-layout"><section className="cafe-hero"><div className="cafe-top"><span className="cafe-mark">{config.logo&&<img src={config.logo} alt=""/>}<span>{config.restaurant}</span></span><a className="cafe-reserve" href={heroTarget}>{config.landing?heroAction:'View Menu'}</a></div><div className="cafe-copy"><p>MADE FRESH EVERY DAY</p><h1>Good Coffee, Made With Care</h1><span>Enjoy freshly prepared coffee and a warm place to relax.</span><a href={heroTarget}>{config.landing?heroAction:'View Menu'}</a></div><div className="cafe-cup" aria-hidden="true"><span/><b>{config.restaurant}</b></div></section><section className="cafe-previews"><h2>Popular Drinks</h2><div className="cafe-preview-grid">{(categories.length?categories.slice(0,3):['Espresso Coffee','Chocolate Coffee','Cappuccino']).map((category,index)=><article key={category}><span className={`cafe-preview-cup cup-${index+1}`} aria-hidden="true">☕</span><strong>{category}</strong></article>)}</div></section><section className="cafe-interior"><h2>Our Cafe</h2><div><article><span>FRESHLY MADE · EVERY DAY</span><strong>A comfortable place to relax</strong></article><article><span>GOOD COFFEE · FRIENDLY SERVICE</span><strong>Your favorite drink, made fresh</strong></article></div></section></section>;
-  if(config.landing)return <main className="diner-wrap diner-glass-theme venue-landing">{isCafe?cafeLayout:isMixed?<div className="diner-mixed-heroes">{hero(false)}{hero(true)}</div>:hero(isPub)}<section id="venue-info" className="venue-landing-action"><h2>{config.restaurant}</h2><p>{ownerLanding?(venue==='cafe'?'A little pause, made just for you.':'Your business is ready to welcome guests.'): 'To order, scan the QR code at your table.'}</p>{ownerLanding&&<a className="button" href="/owner/menu/">Manage menu</a>}</section></main>;
-  return <main className="diner-wrap diner-glass-theme">{isCafe?cafeLayout:isMixed?<div className="diner-mixed-heroes">{hero(false)}{hero(true)}</div>:hero(isPub)}<div id="menu-list"><nav className="menu-tabs"><button className={page==='menu'?'active':''} aria-current={page==='menu'?'page':undefined} onClick={()=>setPage('menu')}>Menu</button><button className={page==='cart'?'active':''} aria-current={page==='cart'?'page':undefined} onClick={()=>setPage('cart')}>View order ({cartCount})</button><button className={page==='tracker'?'active':''} aria-current={page==='tracker'?'page':undefined} onClick={()=>setPage('tracker')}>Track order &amp; pay</button></nav>
+  if(config.landing)return <main className="diner-wrap diner-glass-theme venue-landing">{isCafe?cafeLayout:hero(isPub)}<section id="venue-info" className="venue-landing-action"><h2>{config.restaurant}</h2><p>{ownerLanding?(venue==='cafe'?'A little pause, made just for you.':'Your business is ready to welcome guests.'): 'To order, scan the QR code at your table.'}</p>{ownerLanding&&<a className="button" href="/owner/menu/">Manage menu</a>}</section></main>;
+  return <main className="diner-wrap diner-glass-theme">{isCafe?cafeLayout:hero(isPub)}<div id="menu-list"><nav className="menu-tabs"><button className={page==='menu'?'active':''} aria-current={page==='menu'?'page':undefined} onClick={()=>setPage('menu')}>Menu</button><button className={page==='cart'?'active':''} aria-current={page==='cart'?'page':undefined} onClick={()=>setPage('cart')}>View order ({cartCount})</button><button className={page==='tracker'?'active':''} aria-current={page==='tracker'?'page':undefined} onClick={()=>setPage('tracker')}>Track order &amp; pay</button></nav>
     {page==='menu'&&cartCount>0&&<div className="cart-next-step"><div><strong>{cartCount} {cartCount===1?'item':'items'} in your order</strong><span>KSh {total.toFixed(2)}</span></div><button className="button" onClick={()=>setPage('cart')}>View order and continue</button></div>}
     {error&&<ErrorMessage message={error} retry={loadOrders}/>}
     {page==='menu'&&<>{categories.map(category=><section key={category} className="section-gap"><h2>{category}</h2><div className="item-grid">{liveMenu.filter(item=>item.category===category).map(item=><ItemCard key={item.id} item={item}/>)}</div></section>)}{!liveMenu.length&&<EmptyState>This venue has not added any items yet.</EmptyState>}</>}
