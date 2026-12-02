@@ -45,6 +45,7 @@ function DinerContent({config,menu}){
   const heroTarget=config.landing?(ownerLanding?'/owner/menu/':'#venue-info'):'#menu-list';
   const heroAction=config.landing?(ownerLanding?'Manage Menu':'About Us'):'View Menu';
   const hero=(drinks=false)=><section className={`diner-hero diner-photo-hero ${drinks?'diner-hero-drinks':''}`}>
+  <img className="diner-photo-backdrop" src={drinks?config.barBackground:config.restaurantBackground} alt="" aria-hidden="true" onError={event=>event.currentTarget.classList.add('is-unavailable')}/>
   <div className="diner-hero-top">
     <a className="diner-hero-brand" href={config.landing?'#venue-info':'#menu-list'} aria-label={config.restaurant + " menu"}>
       {config.logo&&<img src={config.logo} alt=""/>}
@@ -78,4 +79,4 @@ function DinerContent({config,menu}){
     </section>}
     </div></main>;
 }
-export default function DinerApp({config}){const root=document.getElementById('menu');const menu=JSON.parse(document.getElementById('diner-menu')?.textContent||'[]');const venueConfig={...config,venueType:root?.dataset.venueType||'restaurant',sections:(root?.dataset.sections||'').split('|').filter(Boolean)};return <CartProvider><DinerContent config={venueConfig} menu={menu}/></CartProvider>;}
+export default function DinerApp({config}){const root=document.getElementById('menu');const menu=JSON.parse(document.getElementById('diner-menu')?.textContent||'[]');const venueConfig={...config,restaurantBackground:root?.dataset.restaurantBackground,barBackground:root?.dataset.barBackground,venueType:root?.dataset.venueType||'restaurant',sections:(root?.dataset.sections||'').split('|').filter(Boolean)};return <CartProvider><DinerContent config={venueConfig} menu={menu}/></CartProvider>;}
