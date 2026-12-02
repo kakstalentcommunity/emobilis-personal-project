@@ -6,7 +6,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const month=now.getMonth();
     const day=now.getDate();
     let season='spring';
-    if(month===11&&day<26)season='winter';
+    if(month===11&&day<26)season='festive';
     else if((month===11&&day>=26)||(month===0&&day<=7))season='new-year';
     else if(month===0||month===1||month===2)season='winter';
     else if(month>=3&&month<=4)season='spring';
