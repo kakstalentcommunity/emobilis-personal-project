@@ -35,11 +35,14 @@ def _request(url, method='GET', payload=None, token=None, basic=None):
 
 def _credential(restaurant, name):
     tenant_key=f'DARAJA_{restaurant.slug.upper().replace("-","_")}_{name}'
-    return (os.getenv(tenant_key) or os.getenv(f'DARAJA_{name}') or '').strip()
+    shared=os.getenv(f'DARAJA_{name}')
+    if shared and shared.strip():
+        return shared.strip()
+    return (os.getenv(tenant_key) or '').strip()
 
 
 def _environment(restaurant):
-    configured=os.getenv(f"DARAJA_{restaurant.slug.upper().replace('-','_')}_ENVIRONMENT") or os.getenv('DARAJA_ENVIRONMENT')
+    configured=os.getenv('DARAJA_ENVIRONMENT') or os.getenv(f"DARAJA_{restaurant.slug.upper().replace('-','_')}_ENVIRONMENT")
     if configured:
         return configured.strip().lower()
     return restaurant.daraja_environment
@@ -64,8 +67,11 @@ def start_stk_push(restaurant, phone, amount, reference, callback_url):
     if not access_token: raise DarajaError('Daraja did not return an access token.')
     shortcode=values['SHORTCODE'];timestamp=datetime.now(ZoneInfo('Africa/Nairobi')).strftime('%Y%m%d%H%M%S')
     password=base64.b64encode(f"{shortcode}{values['PASSKEY']}{timestamp}".encode()).decode()
+    transaction_type=(os.getenv('DARAJA_TRANSACTION_TYPE') or '').strip() or restaurant.daraja_transaction_type
+    if transaction_type not in {'CustomerPayBillOnline','CustomerBuyGoodsOnline'}:
+        raise DarajaError('DARAJA_TRANSACTION_TYPE must be CustomerPayBillOnline or CustomerBuyGoodsOnline.')
     result=_request(f'{host}/mpesa/stkpush/v1/processrequest',method='POST',token=access_token,payload={
-        'BusinessShortCode':shortcode,'Password':password,'Timestamp':timestamp,'TransactionType':restaurant.daraja_transaction_type,
+        'BusinessShortCode':shortcode,'Password':password,'Timestamp':timestamp,'TransactionType':transaction_type,
         'Amount':int(amount),'PartyA':phone,'PartyB':shortcode,'PhoneNumber':phone,'CallBackURL':callback_url,
         'AccountReference':reference[:12],'TransactionDesc':f'TableTap bill {reference}'[:20],
     })
