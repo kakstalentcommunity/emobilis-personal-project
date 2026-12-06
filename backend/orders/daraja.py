@@ -1,11 +1,14 @@
 import base64
 import json
+import logging
 import os
 import urllib.error
 import urllib.request
 from datetime import datetime
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
+
+logger=logging.getLogger(__name__)
 
 
 class DarajaError(ValueError):
@@ -24,9 +27,13 @@ def _request(url, method='GET', payload=None, token=None, basic=None):
     try:
         with urllib.request.urlopen(req,timeout=20) as response: return json.loads(response.read())
     except urllib.error.HTTPError as error:
-        try: detail=json.loads(error.read()).get('errorMessage')
-        except (ValueError,AttributeError): detail=''
-        raise DarajaError(detail or 'M-Pesa rejected the request. Check the Daraja configuration and try again.') from error
+        try:
+            response_data=json.loads(error.read())
+            detail=(response_data.get('errorMessage') or response_data.get('ResponseDescription') or response_data.get('fault',{}).get('faultstring'))
+        except (ValueError,AttributeError,TypeError):
+            response_data={};detail=''
+        logger.warning('Daraja API returned HTTP %s: %s',error.code,detail or 'no provider detail')
+        raise DarajaError(detail or f'M-Pesa rejected the request (HTTP {error.code}). Check that the Daraja credentials, shortcode, passkey, and environment belong to the same app.') from error
     except (urllib.error.URLError,TimeoutError,ValueError) as error:
         # A timeout on the STK request can happen after Safaricom accepted it.
         # Keep that payment pending so a second prompt cannot double-charge.
@@ -76,5 +83,7 @@ def start_stk_push(restaurant, phone, amount, reference, callback_url):
         'AccountReference':reference[:12],'TransactionDesc':f'TableTap bill {reference}'[:20],
     })
     if result.get('ResponseCode')!='0' or not result.get('CheckoutRequestID'):
-        raise DarajaError(result.get('ResponseDescription') or result.get('errorMessage') or 'Daraja rejected the payment request.')
+        detail=result.get('ResponseDescription') or result.get('errorMessage') or 'Daraja rejected the payment request.'
+        logger.warning('Daraja STK push was not accepted: response code %s; %s',result.get('ResponseCode','unknown'),detail)
+        raise DarajaError(detail)
     return result

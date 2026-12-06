@@ -7,6 +7,7 @@ from django.conf import settings
 from django.db import transaction
 from django.views.decorators.csrf import csrf_exempt
 from decimal import Decimal, InvalidOperation
+import logging
 import re
 from django.utils import timezone
 from django.core import signing
@@ -22,6 +23,8 @@ from .models import Payment, CustomerFeedback
 from accounts.models import Restaurant
 from accounts.models import Customer
 from .daraja import DarajaError, start_stk_push
+
+logger=logging.getLogger(__name__)
 
 def _item_dict(item): return {'id':item.menu_item_id,'name':item.menu_item.name,'quantity':item.quantity,'price':str(item.unit_price),'note':item.item_note,'total':str(item.unit_price*item.quantity)}
 def _order_dict(order): return {'id':order.id,'status':order.status,'note':order.note,'created_at':order.created_at.isoformat(),'minutes_waiting':max(0,int((timezone.now()-order.created_at).total_seconds()/60)),'items':[_item_dict(row) for row in order.items.select_related('menu_item')]}
@@ -140,6 +143,7 @@ def start_mpesa_payment(request,qr_code):
         payment.checkout_request_id=result['CheckoutRequestID'];payment.save(update_fields=['checkout_request_id'])
         return json_ok({'payment_status':'pending','message':'Check your phone and enter your M-Pesa PIN to approve the payment.'},202)
     except (ValueError,InvalidOperation) as error:
+        logger.warning('M-Pesa checkout failed for table %s: %s',qr_code,error)
         if payment and not (isinstance(error,DarajaError) and error.uncertain):
             payment.status='failed';payment.result_description=str(error)[:240];payment.save(update_fields=['status','result_description'])
         if isinstance(error,DarajaError) and error.uncertain:
