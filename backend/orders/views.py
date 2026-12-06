@@ -29,7 +29,10 @@ def _order_dict(order): return {'id':order.id,'status':order.status,'note':order
 @ensure_csrf_cookie
 def diner(request,qr_code):
     table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
-    session,_=TableSession.objects.get_or_create(table=table,status='open',defaults={'guests':1})
+    with transaction.atomic():
+        table=DiningTable.objects.select_for_update().get(pk=table.pk)
+        session=TableSession.objects.filter(table=table,status__in=['open','awaiting_payment']).order_by('-opened_at','-pk').first()
+        if session is None:session=TableSession.objects.create(table=table,guests=1)
     menu_models=__import__('menu.models',fromlist=['MenuItem','Category']);category_query=menu_models.Category.objects.filter(restaurant=table.restaurant)
     if table.restaurant.service_sections:category_query=category_query.filter(service_type__in=table.restaurant.service_sections)
     items=[{'id':item.id,'name':item.name,'description':item.description,'allergens':item.allergen_info,'dietary':item.dietary_info,'price':str(item.price),'image_url':item.image.url if item.image else item.image_url,'available':item.is_available and (item.stock_quantity is None or item.stock_quantity>0),'prep_minutes':item.prep_minutes,'category':item.category.name,'category_id':item.category_id,'service_type':item.category.service_type} for item in menu_models.MenuItem.objects.filter(category__in=category_query).select_related('category').order_by('category__sort_order','name')]
@@ -64,16 +67,19 @@ def receipt(request,qr_code,token):
 
 @require_POST
 def create_order(request,qr_code):
-    table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True);session=get_object_or_404(TableSession,table=table,status='open')
+    table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
     try:
         data=json_body(request);phone=re.sub(r'[^0-9]','',str(data.get('phone','')))
         if phone.startswith('0'):phone='254'+phone[1:]
-        if phone:
-            if not re.fullmatch(r'254[17][0-9]{8}',phone):raise ValueError('Enter a valid Kenyan phone number or leave it blank.')
-            customer,_=Customer.objects.get_or_create(restaurant=table.restaurant,phone=phone,defaults={'name':str(data.get('customer_name',''))[:100]})
-            if data.get('customer_name') and not customer.name:customer.name=str(data['customer_name'])[:100];customer.save(update_fields=['name'])
-            session.customer=customer;session.save(update_fields=['customer'])
-        order=place_order(session,data.get('items'),data.get('note',''))
+        with transaction.atomic():
+            session=TableSession.objects.select_for_update().filter(table=table,status__in=['open','awaiting_payment']).order_by('-opened_at','-pk').first()
+            if session is None or session.status!='open':raise ValueError('This table is waiting for payment. Finish that bill before starting another order.')
+            if phone:
+                if not re.fullmatch(r'254[17][0-9]{8}',phone):raise ValueError('Enter a valid Kenyan phone number or leave it blank.')
+                customer,_=Customer.objects.get_or_create(restaurant=table.restaurant,phone=phone,defaults={'name':str(data.get('customer_name',''))[:100]})
+                if data.get('customer_name') and not customer.name:customer.name=str(data['customer_name'])[:100];customer.save(update_fields=['name'])
+                session.customer=customer;session.save(update_fields=['customer'])
+            order=place_order(session,data.get('items'),data.get('note',''))
     except ValueError as error:return json_error(error)
     return json_ok({'order':_order_dict(order),'wait_minutes':estimated_wait(session)},201)
 
@@ -102,8 +108,12 @@ def owner_feedback(request):
 
 @require_POST
 def request_bill(request,qr_code):
-    table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True);session=get_object_or_404(TableSession,table=table,status__in=['open','awaiting_payment'])
-    session.status='awaiting_payment';session.save(update_fields=['status'])
+    table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
+    with transaction.atomic():
+        table=DiningTable.objects.select_for_update().get(pk=table.pk)
+        session=TableSession.objects.select_for_update().filter(table=table,status__in=['open','awaiting_payment']).order_by('-opened_at','-pk').first()
+        if session is None:return json_error('There is no open bill for this table.',409)
+        if session.status=='open':session.status='awaiting_payment';session.save(update_fields=['status'])
     return json_ok({'session_status':session.status,'total':str(session_total(session))})
 
 @require_POST
@@ -116,7 +126,9 @@ def start_mpesa_payment(request,qr_code):
         if phone.startswith('+'): phone=phone[1:]
         if not re.fullmatch(r'254[17][0-9]{8}',phone): raise ValueError('Enter a valid Kenyan M-Pesa number, such as 0712345678.')
         with transaction.atomic():
-            session=get_object_or_404(TableSession.objects.select_for_update(),table=table,status='awaiting_payment')
+            table=DiningTable.objects.select_for_update().get(pk=table.pk)
+            session=TableSession.objects.select_for_update().filter(table=table,status__in=['open','awaiting_payment']).order_by('-opened_at','-pk').first()
+            if session is None or session.status!='awaiting_payment':raise ValueError('Request the bill before starting an M-Pesa payment.')
             if session.payments.filter(status__in=['pending','paid']).exists():raise ValueError('A payment is already pending or this bill has been paid.')
             bill_total=Decimal(str(session_total(session)))
             if bill_total!=bill_total.to_integral_value():raise ValueError('M-Pesa STK payments require a whole-shilling bill. Ask staff for help.')
