@@ -1,5 +1,11 @@
 # TableTap
 
+## M-Pesa STK Push setup
+
+The guest checkout uses Safaricom Daraja STK Push. Store credentials as deployment environment variables; never commit consumer secrets or passkeys. For a venue whose slug is `katena-liquor-store`, configure `DARAJA_KATENA_LIQUOR_STORE_CONSUMER_KEY`, `DARAJA_KATENA_LIQUOR_STORE_CONSUMER_SECRET`, `DARAJA_KATENA_LIQUOR_STORE_SHORTCODE`, and `DARAJA_KATENA_LIQUOR_STORE_PASSKEY`.
+
+Replace the normalized slug prefix for each venue. Set `SITE_BASE_URL` to the site's public HTTPS origin, such as `https://table-tap-serve.vercel.app`; Daraja must be able to reach the generated `/api/payments/daraja/callback/<venue-slug>/` URL. Configure each venue's Daraja environment and transaction type in the platform admin. Use sandbox credentials and test numbers while in sandbox, then switch to production credentials and environment after Safaricom has approved the merchant setup. STK Push requires a whole-shilling bill; fractional totals are rejected before a prompt is sent.
+
 TableTap supports restaurants, pubs and bars, liquor clubs, hotels, and mixed venues. Guests scan a table card, browse the configured menu, and send an order. Kitchen and service staff use the same order flow for food, drinks, or other venue offerings. Owners manage venue services, menu items, tables, and sales reports.
 
 ## Venue types and services

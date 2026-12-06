@@ -21,7 +21,7 @@ from .services import session_total, estimated_wait, change_status, close_sessio
 from .models import Payment, CustomerFeedback
 from accounts.models import Restaurant
 from accounts.models import Customer
-from .daraja import start_stk_push
+from .daraja import DarajaError, start_stk_push
 
 def _item_dict(item): return {'id':item.menu_item_id,'name':item.menu_item.name,'quantity':item.quantity,'price':str(item.unit_price),'note':item.item_note,'total':str(item.unit_price*item.quantity)}
 def _order_dict(order): return {'id':order.id,'status':order.status,'note':order.note,'created_at':order.created_at.isoformat(),'minutes_waiting':max(0,int((timezone.now()-order.created_at).total_seconds()/60)),'items':[_item_dict(row) for row in order.items.select_related('menu_item')]}
@@ -48,7 +48,7 @@ def table_orders(request,qr_code):
     if session.status=='closed' and payment and payment.status=='paid' and served:
         token=signing.dumps({'session_id':session.pk,'table':table.qr_code},salt='tabletap.receipt')
         receipt_url=reverse('orders:receipt',kwargs={'qr_code':table.qr_code,'token':token})
-    return json_ok({'orders':[_order_dict(order) for order in orders],'total':str(session_total(session)),'wait_minutes':estimated_wait(session),'session_status':session.status,'payment_status':payment.status if payment else '', 'loyalty_points':session.customer.loyalty_points if session.customer_id else 0,'receipt_url':receipt_url})
+    return json_ok({'orders':[_order_dict(order) for order in orders],'total':str(session_total(session)),'wait_minutes':estimated_wait(session),'session_status':session.status,'payment_status':payment.status if payment else '', 'payment_message':payment.result_description if payment and payment.status in {'pending','failed'} else '', 'loyalty_points':session.customer.loyalty_points if session.customer_id else 0,'receipt_url':receipt_url})
 
 @require_GET
 def receipt(request,qr_code,token):
@@ -107,27 +107,31 @@ def request_bill(request,qr_code):
     return json_ok({'session_status':session.status,'total':str(session_total(session))})
 
 @require_POST
-@transaction.atomic
 def start_mpesa_payment(request,qr_code):
     table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
-    session=get_object_or_404(TableSession.objects.select_for_update(),table=table,status='awaiting_payment')
+    payment=None
     try:
-        if session.payments.filter(status__in=['pending','paid']).exists():raise ValueError('A payment is already pending or this bill has been paid.')
         data=json_body(request);phone=re.sub(r'[^0-9]','',str(data.get('phone','')))
         if phone.startswith('0'): phone='254'+phone[1:]
         if phone.startswith('+'): phone=phone[1:]
         if not re.fullmatch(r'254[17][0-9]{8}',phone): raise ValueError('Enter a valid Kenyan M-Pesa number, such as 0712345678.')
-        bill_total=Decimal(str(session_total(session)))
-        if bill_total!=bill_total.to_integral_value():raise ValueError('M-Pesa STK payments require a whole-shilling bill. Ask staff for help.')
-        amount=bill_total
-        if amount<=0: raise ValueError('There is no bill to pay yet.')
-        payment=Payment.objects.create(session=session,method='mpesa',amount=amount,status='pending',phone_number=phone)
+        with transaction.atomic():
+            session=get_object_or_404(TableSession.objects.select_for_update(),table=table,status='awaiting_payment')
+            if session.payments.filter(status__in=['pending','paid']).exists():raise ValueError('A payment is already pending or this bill has been paid.')
+            bill_total=Decimal(str(session_total(session)))
+            if bill_total!=bill_total.to_integral_value():raise ValueError('M-Pesa STK payments require a whole-shilling bill. Ask staff for help.')
+            amount=bill_total
+            if amount<=0: raise ValueError('There is no bill to pay yet.')
+            payment=Payment.objects.create(session=session,method='mpesa',amount=amount,status='pending',phone_number=phone)
         callback=f"{settings.SITE_BASE_URL.rstrip('/')}/api/payments/daraja/callback/{table.restaurant.slug}/"
         result=start_stk_push(table.restaurant,phone,amount,str(payment.pk),callback)
         payment.checkout_request_id=result['CheckoutRequestID'];payment.save(update_fields=['checkout_request_id'])
         return json_ok({'payment_status':'pending','message':'Check your phone and enter your M-Pesa PIN to approve the payment.'},202)
     except (ValueError,InvalidOperation) as error:
-        if 'payment' in locals(): payment.status='failed';payment.result_description=str(error)[:240];payment.save(update_fields=['status','result_description'])
+        if payment and not (isinstance(error,DarajaError) and error.uncertain):
+            payment.status='failed';payment.result_description=str(error)[:240];payment.save(update_fields=['status','result_description'])
+        if isinstance(error,DarajaError) and error.uncertain:
+            return json_ok({'payment_status':'pending','message':'The request timed out before M-Pesa confirmed it. Check your phone and wait for the payment status to update before trying again.'},202)
         return json_error(error)
 
 @csrf_exempt
@@ -146,8 +150,9 @@ def daraja_callback(request,slug):
             try: callback_amount=Decimal(str(metadata.get('Amount'))).quantize(Decimal('1'))
             except (InvalidOperation,TypeError): callback_amount=Decimal('-1')
             receipt=str(metadata.get('MpesaReceiptNumber',''))
-            if callback_amount!=payment.amount or not receipt:
-                payment.status='failed';payment.result_description='M-Pesa callback amount or receipt did not match the bill.'
+            callback_phone=re.sub(r'[^0-9]','',str(metadata.get('PhoneNumber','')))
+            if callback_amount!=payment.amount or not receipt or (callback_phone and callback_phone!=payment.phone_number):
+                payment.status='failed';payment.result_description='M-Pesa callback amount, phone, or receipt did not match the payment.'
             else:
                 payment.status='paid';payment.mpesa_receipt=receipt[:24]
                 session=payment.session;session.status='closed';session.closed_at=timezone.now();session.save(update_fields=['status','closed_at'])

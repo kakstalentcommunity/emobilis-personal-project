@@ -4,7 +4,14 @@ import os
 import urllib.error
 import urllib.request
 from datetime import datetime
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
+
+
+class DarajaError(ValueError):
+    def __init__(self, message, uncertain=False):
+        super().__init__(message)
+        self.uncertain=uncertain
 
 
 def _request(url, method='GET', payload=None, token=None, basic=None):
@@ -16,8 +23,14 @@ def _request(url, method='GET', payload=None, token=None, basic=None):
     req=urllib.request.Request(url,data=body,headers=headers,method=method)
     try:
         with urllib.request.urlopen(req,timeout=20) as response: return json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        try: detail=json.loads(error.read()).get('errorMessage')
+        except (ValueError,AttributeError): detail=''
+        raise DarajaError(detail or 'M-Pesa rejected the request. Check the Daraja configuration and try again.') from error
     except (urllib.error.URLError,TimeoutError,ValueError) as error:
-        raise ValueError('M-Pesa could not be reached. Please retry or ask staff to assist.') from error
+        # A timeout on the STK request can happen after Safaricom accepted it.
+        # Keep that payment pending so a second prompt cannot double-charge.
+        raise DarajaError('M-Pesa did not return a response. Check the phone and payment status before trying again.',uncertain=method=='POST') from error
 
 
 def _credential(restaurant, name):
@@ -26,6 +39,9 @@ def _credential(restaurant, name):
 
 
 def start_stk_push(restaurant, phone, amount, reference, callback_url):
+    callback=urlparse(callback_url)
+    if callback.scheme!='https' or not callback.netloc:
+        raise DarajaError('Set SITE_BASE_URL to the public HTTPS address where Safaricom can reach the payment callback.')
     names=('CONSUMER_KEY','CONSUMER_SECRET','SHORTCODE','PASSKEY')
     values={name:_credential(restaurant,name) for name in names}
     missing=[name for name,value in values.items() if not value]
@@ -35,7 +51,7 @@ def start_stk_push(restaurant, phone, amount, reference, callback_url):
     auth=base64.b64encode(f"{values['CONSUMER_KEY']}:{values['CONSUMER_SECRET']}".encode()).decode()
     token_response=_request(f'{host}/oauth/v1/generate?grant_type=client_credentials',basic=auth)
     access_token=token_response.get('access_token')
-    if not access_token: raise ValueError('Daraja did not return an access token.')
+    if not access_token: raise DarajaError('Daraja did not return an access token.')
     shortcode=values['SHORTCODE'];timestamp=datetime.now(ZoneInfo('Africa/Nairobi')).strftime('%Y%m%d%H%M%S')
     password=base64.b64encode(f"{shortcode}{values['PASSKEY']}{timestamp}".encode()).decode()
     result=_request(f'{host}/mpesa/stkpush/v1/processrequest',method='POST',token=access_token,payload={
@@ -44,5 +60,5 @@ def start_stk_push(restaurant, phone, amount, reference, callback_url):
         'AccountReference':reference[:12],'TransactionDesc':f'TableTap bill {reference}'[:20],
     })
     if result.get('ResponseCode')!='0' or not result.get('CheckoutRequestID'):
-        raise ValueError(result.get('ResponseDescription') or result.get('errorMessage') or 'Daraja rejected the payment request.')
+        raise DarajaError(result.get('ResponseDescription') or result.get('errorMessage') or 'Daraja rejected the payment request.')
     return result
