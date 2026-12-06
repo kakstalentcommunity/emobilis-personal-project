@@ -138,6 +138,9 @@ body:has(.auth-scene) .day-greeting{border-color:rgba(255,255,255,.24);backgroun
 
 /* Keep black and white foregrounds readable when placed on the opposite surface. */
 .diner-glass-theme :is(h1,h2,h3,h4,h5,h6,p,li,label,small,strong,span,a:not(.button),.empty-state){color:var(--glass-ink)}
+.diner-glass-theme input:not([type="checkbox"]):not([type="radio"]),.diner-glass-theme textarea,.diner-glass-theme select{color:#171512!important;background:#fff!important;border:1px solid #b7b1a8!important;caret-color:#171512!important;-webkit-text-fill-color:#171512!important}
+.diner-glass-theme input::placeholder,.diner-glass-theme textarea::placeholder{color:#625c54!important;opacity:1}
+.diner-glass-theme input:focus,.diner-glass-theme textarea:focus,.diner-glass-theme select:focus{border-color:#b94d18!important;outline:3px solid rgba(237,106,36,.28)!important;outline-offset:1px}
 .diner-glass-theme .menu-item p,.diner-glass-theme .section-gap>p,.diner-glass-theme .diner-feedback>p,.diner-glass-theme .cart-next-step span{color:var(--glass-muted)}
 .auth-scene :is(h1,h2,h3,p,label,span,a:not(.button)){color:var(--auth-ink)}
 .auth-scene .auth-art-copy>span,.auth-scene .auth-glass .eyebrow{color:#8fe9d4}

@@ -34,8 +34,15 @@ def _request(url, method='GET', payload=None, token=None, basic=None):
 
 
 def _credential(restaurant, name):
-    key=f'DARAJA_{restaurant.slug.upper().replace("-","_")}_{name}'
-    return os.getenv(key,'').strip()
+    tenant_key=f'DARAJA_{restaurant.slug.upper().replace("-","_")}_{name}'
+    return (os.getenv(tenant_key) or os.getenv(f'DARAJA_{name}') or '').strip()
+
+
+def _environment(restaurant):
+    configured=os.getenv(f"DARAJA_{restaurant.slug.upper().replace('-','_')}_ENVIRONMENT") or os.getenv('DARAJA_ENVIRONMENT')
+    if configured:
+        return configured.strip().lower()
+    return restaurant.daraja_environment
 
 
 def start_stk_push(restaurant, phone, amount, reference, callback_url):
@@ -46,7 +53,10 @@ def start_stk_push(restaurant, phone, amount, reference, callback_url):
     values={name:_credential(restaurant,name) for name in names}
     missing=[name for name,value in values.items() if not value]
     if missing: raise ValueError(f'Daraja is not configured for {restaurant.name}. Missing: {", ".join(missing)}.')
-    sandbox=restaurant.daraja_environment!='production'
+    environment=_environment(restaurant)
+    if environment not in {'sandbox','production'}:
+        raise DarajaError('DARAJA_ENVIRONMENT must be either sandbox or production.')
+    sandbox=environment=='sandbox'
     host='https://sandbox.safaricom.co.ke' if sandbox else 'https://api.safaricom.co.ke'
     auth=base64.b64encode(f"{values['CONSUMER_KEY']}:{values['CONSUMER_SECRET']}".encode()).decode()
     token_response=_request(f'{host}/oauth/v1/generate?grant_type=client_credentials',basic=auth)
