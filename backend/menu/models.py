@@ -1,3 +1,7 @@
+from io import BytesIO
+from pathlib import Path
+from PIL import Image,ImageOps
+from django.core.files.base import ContentFile
 from django.db import models
 from accounts.models import Restaurant
 class Category(models.Model):
@@ -25,4 +29,15 @@ class MenuItem(models.Model):
     is_available = models.BooleanField(default=True)
     prep_minutes = models.PositiveIntegerField(default=10)
     stock_quantity = models.PositiveIntegerField(null=True, blank=True, help_text='Leave blank to track availability manually.')
+    def save(self,*args,**kwargs):
+        if self.image and not getattr(self.image,'_committed',True):
+            try:
+                source=ImageOps.exif_transpose(Image.open(self.image))
+                source.thumbnail((1440,1440),Image.Resampling.LANCZOS)
+                image=source.convert('RGBA' if 'A' in source.getbands() else 'RGB')
+                output=BytesIO();image.save(output,format='WEBP',quality=82,method=6)
+                self.image=ContentFile(output.getvalue(),name=f'{Path(self.image.name).stem}.webp')
+            except (OSError,ValueError):
+                pass
+        super().save(*args,**kwargs)
     def __str__(self): return self.name

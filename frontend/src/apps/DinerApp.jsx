@@ -19,7 +19,7 @@ function ItemCard({item}){
     setAdded(true);clearTimeout(feedbackTimer.current);feedbackTimer.current=setTimeout(()=>setAdded(false),1400);
   }
   return <article className={`menu-item ${item.available?'':'unavailable'}`}>
-    {item.image_url&&<img className="menu-item-photo" src={item.image_url} alt={item.name} loading="lazy"/>}
+    {item.image_url&&<img className="menu-item-photo" src={item.image_url} alt={item.name} loading="lazy" decoding="async"/>}
     <div className="menu-item-content"><h3>{item.name}</h3>{item.description&&<p>{item.description}</p>}
       {item.dietary&&<p><strong>Dietary:</strong> {item.dietary}</p>}{item.allergens&&<p><strong>Allergens:</strong> {item.allergens}</p>}
       <div className="menu-item-action"><strong>KSh {item.price}</strong>{item.available?<button className={`button ${added?'added-button':''}`} disabled={added} onClick={addItem} aria-live="polite">{added?'Added ✓':'Add to order'}</button>:<p><strong>Unavailable</strong></p>}</div>
@@ -45,7 +45,7 @@ function DinerContent({config,menu}){
   const heroTarget=config.landing?(ownerLanding?'/owner/menu/':'#venue-info'):'#menu-list';
   const heroAction=config.landing?(ownerLanding?'Manage Menu':'About Us'):'View Menu';
   const hero=(drinks=false)=><section className={`diner-hero diner-photo-hero ${drinks?'diner-hero-drinks':''}`}>
-  <img className="diner-photo-backdrop" src={drinks?config.barBackground:config.restaurantBackground} alt="" aria-hidden="true" onError={event=>event.currentTarget.classList.add('is-unavailable')}/>
+  <img className="diner-photo-backdrop" src={drinks?config.barBackground:config.restaurantBackground} alt="" aria-hidden="true" fetchPriority="high" decoding="async" onError={event=>event.currentTarget.classList.add('is-unavailable')}/>
   <div className="diner-hero-top">
     <a className="diner-hero-brand" href={config.landing?'#venue-info':'#menu-list'} aria-label={config.restaurant + " menu"}>
       {config.logo&&<img src={config.logo} alt=""/>}
