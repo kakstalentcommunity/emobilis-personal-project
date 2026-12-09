@@ -13,13 +13,15 @@ function CartProvider({children}){
 function ItemCard({item}){
   const {cart,setCart}=useContext(CartContext);
   const [added,setAdded]=useState(false);const feedbackTimer=useRef(null);
+  const responsivePhoto=item.image_url?.match(/^(.*\/)(image-[1-4])(?:-612)?\.(?:png|webp)$/);
+  const photoSrcSet=responsivePhoto?`${responsivePhoto[1]}${responsivePhoto[2]}-320.webp 320w, ${responsivePhoto[1]}${responsivePhoto[2]}-612.webp 612w`:undefined;
   useEffect(()=>()=>clearTimeout(feedbackTimer.current),[]);
   function addItem(){
     setCart(current=>({...current,[item.id]:{...(current[item.id]||{item,quantity:0,note:''}),quantity:(current[item.id]?.quantity||0)+1}}));
     setAdded(true);clearTimeout(feedbackTimer.current);feedbackTimer.current=setTimeout(()=>setAdded(false),1400);
   }
   return <article className={`menu-item ${item.available?'':'unavailable'}`}>
-    {item.image_url&&<img className="menu-item-photo" src={item.image_url} alt={item.name} loading="lazy" decoding="async"/>}
+    {item.image_url&&<img className="menu-item-photo" src={item.image_url} srcSet={photoSrcSet} sizes="(max-width: 760px) calc(100vw - 60px), (max-width: 1100px) 45vw, 420px" alt={item.name} loading="lazy" decoding="async"/>}
     <div className="menu-item-content"><h3>{item.name}</h3>{item.description&&<p>{item.description}</p>}
       {item.dietary&&<p><strong>Dietary:</strong> {item.dietary}</p>}{item.allergens&&<p><strong>Allergens:</strong> {item.allergens}</p>}
       <div className="menu-item-action"><strong>KSh {item.price}</strong>{item.available?<button className={`button ${added?'added-button':''}`} disabled={added} onClick={addItem} aria-live="polite">{added?'Added ✓':'Add to order'}</button>:<p><strong>Unavailable</strong></p>}</div>
