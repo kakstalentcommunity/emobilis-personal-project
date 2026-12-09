@@ -82,8 +82,9 @@ def start_stk_push(restaurant, phone, amount, reference, callback_url):
         'Amount':int(amount),'PartyA':phone,'PartyB':shortcode,'PhoneNumber':phone,'CallBackURL':callback_url,
         'AccountReference':reference[:12],'TransactionDesc':f'TableTap bill {reference}'[:20],
     })
-    if result.get('ResponseCode')!='0' or not result.get('CheckoutRequestID'):
+    if str(result.get('ResponseCode'))!='0' or not result.get('CheckoutRequestID'):
         detail=result.get('ResponseDescription') or result.get('errorMessage') or 'Daraja rejected the payment request.'
         logger.warning('Daraja STK push was not accepted: response code %s; %s',result.get('ResponseCode','unknown'),detail)
         raise DarajaError(detail)
+    logger.info('Daraja accepted STK push for payment reference %s; checkout request ID present.',reference)
     return result

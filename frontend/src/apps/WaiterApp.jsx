@@ -2,6 +2,8 @@ import React,{useCallback,useState} from 'react';
 import {api} from '../api/client.js';
 import {EmptyState,ErrorMessage,Skeleton,StatusBadge} from '../components/States.jsx';
 import {usePolling} from '../hooks/usePolling.js';
+import {useStaffAlert} from '../hooks/useStaffAlert.js';
+import {SoundControl} from '../components/SoundControl.jsx';
 import {OrderClock} from '../components/OrderClock.jsx';
 
 function TableCard({table,refresh}){
@@ -21,5 +23,7 @@ function TableCard({table,refresh}){
 export default function WaiterApp(){
   const load=useCallback(()=>api('/api/waiter/tables/'),[]);
   const {data,error,loading,refresh}=usePolling(load,4000,{tables:[]});
-  return <main className="board-wrap"><p className="eyebrow">SERVICE</p><h1>Tables &amp; bills</h1><p>Update stages after coordinating with the kitchen; mark a dish served when it reaches the guest.</p>{error&&<ErrorMessage message={error} retry={refresh}/>}<div className="table-grid">{loading?<Skeleton count={4}/>:data?.tables?.map(table=><TableCard key={table.id} table={table} refresh={refresh}/>)}{!loading&&!data?.tables?.length&&<EmptyState>No tables need service.</EmptyState>}</div></main>;
+  const alertEvents=(data?.tables||[]).flatMap(table=>(table.orders||[]).filter(order=>['received','ready'].includes(order.status)).map(order=>`order-${order.id}-${order.status}`));
+  const alert=useStaffAlert(alertEvents,!loading&&!error,'waiter');
+  return <main className="board-wrap"><p className="eyebrow">SERVICE</p><div className="staff-board-heading"><div><h1>Tables &amp; bills</h1><p>Update stages after coordinating with the kitchen; mark a dish served when it reaches the guest.</p></div><SoundControl {...alert} kind="waiter"/></div>{error&&<ErrorMessage message={error} retry={refresh}/>}<div className="table-grid">{loading?<Skeleton count={4}/>:data?.tables?.map(table=><TableCard key={table.id} table={table} refresh={refresh}/>)}{!loading&&!data?.tables?.length&&<EmptyState>No tables need service.</EmptyState>}</div></main>;
 }

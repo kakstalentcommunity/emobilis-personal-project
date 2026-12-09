@@ -141,7 +141,7 @@ def start_mpesa_payment(request,qr_code):
         callback=f"{settings.SITE_BASE_URL.rstrip('/')}/api/payments/daraja/callback/{table.restaurant.slug}/"
         result=start_stk_push(table.restaurant,phone,amount,str(payment.pk),callback)
         payment.checkout_request_id=result['CheckoutRequestID'];payment.save(update_fields=['checkout_request_id'])
-        return json_ok({'payment_status':'pending','message':'Check your phone and enter your M-Pesa PIN to approve the payment.'},202)
+        return json_ok({'payment_status':'pending','message':'M-Pesa accepted the request. Check the SIM/phone number entered above for an STK prompt and wait a few seconds. Do not submit again while the payment is pending.'},202)
     except (ValueError,InvalidOperation) as error:
         logger.warning('M-Pesa checkout failed for table %s: %s',qr_code,error)
         if payment and not (isinstance(error,DarajaError) and error.uncertain):
