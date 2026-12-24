@@ -1,0 +1,1 @@
+{% extends 'base.html' %}{% load static %}{% block title %}Staff till | TableTap{% endblock %}{% block content %}<div data-react-app="till" data-restaurant="{{ request.user.staffprofile.restaurant.slug }}"></div>{% endblock %}{% block scripts %}<script type="module" src="{% static 'js/react/app.js' %}" defer></script>{% endblock %}

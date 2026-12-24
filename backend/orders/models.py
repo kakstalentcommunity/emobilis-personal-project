@@ -8,9 +8,14 @@ class Order(models.Model):
     status = models.CharField(max_length=20,choices=STATUSES,default='received')
     note = models.TextField(blank=True)
     created_at = models.DateTimeField(default=timezone.now)
+    source = models.CharField(max_length=12,choices=[('qr','QR order'),('till','Staff till')],default='qr')
+    client_order_id = models.UUIDField(null=True,blank=True,unique=True)
     preparing_at = models.DateTimeField(null=True,blank=True)
     ready_at = models.DateTimeField(null=True,blank=True)
     served_at = models.DateTimeField(null=True,blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['status','created_at'],name='order_status_created_idx')]
 class OrderItem(models.Model):
     order = models.ForeignKey(Order,on_delete=models.CASCADE,related_name='items')
     menu_item = models.ForeignKey(MenuItem,on_delete=models.PROTECT)
@@ -33,6 +38,9 @@ class Payment(models.Model):
     result_description = models.CharField(max_length=240, blank=True)
     loyalty_awarded = models.BooleanField(default=False)
 
+    class Meta:
+        indexes = [models.Index(fields=['session','status','created_at'],name='payment_session_status_idx')]
+
 class CustomerFeedback(models.Model):
     TYPES = [('comment','Comment'),('complaint','Complaint'),('praise','Staff praise')]
     session = models.ForeignKey(TableSession,on_delete=models.PROTECT,related_name='feedback')
@@ -46,4 +54,4 @@ class CustomerFeedback(models.Model):
     class Meta:
         ordering = ['-created_at']
 
-    def __str__(self): return f'{self.get_feedback_type_display()} · Table {self.session.table.number}'
+    def __str__(self): return f'{dict(self.TYPES).get(self.feedback_type, self.feedback_type)} · Table {self.session.table.number}'

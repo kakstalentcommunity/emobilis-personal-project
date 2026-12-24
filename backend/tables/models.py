@@ -18,6 +18,10 @@ class TableSession(models.Model):
     table = models.ForeignKey(DiningTable,on_delete=models.PROTECT,related_name='sessions')
     customer = models.ForeignKey(Customer,on_delete=models.SET_NULL,null=True,blank=True,related_name='sessions')
     guests = models.PositiveIntegerField(default=1)
+    service_mode = models.CharField(max_length=12,choices=[('dine_in','Dine in'),('takeaway','Takeaway')],default='dine_in')
     status = models.CharField(max_length=20,choices=STATUSES,default='open')
     opened_at = models.DateTimeField(auto_now_add=True)
     closed_at = models.DateTimeField(null=True,blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['table','status','-opened_at'],name='session_table_status_idx')]

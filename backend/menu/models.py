@@ -12,6 +12,7 @@ class Category(models.Model):
     class Meta:
         ordering = ['sort_order','name']
         constraints = [models.UniqueConstraint(fields=['restaurant','name'], name='unique_category_per_restaurant')]
+        indexes = [models.Index(fields=['restaurant','service_type','sort_order'],name='category_venue_service_idx')]
     SERVICE_TYPES=[('food','Food'),('drink','Drink'),('other','Other')]
     @property
     def service_label(self): return dict(self.SERVICE_TYPES).get(self.service_type,'Other')
@@ -29,6 +30,8 @@ class MenuItem(models.Model):
     is_available = models.BooleanField(default=True)
     prep_minutes = models.PositiveIntegerField(default=10)
     stock_quantity = models.PositiveIntegerField(null=True, blank=True, help_text='Leave blank to track availability manually.')
+    class Meta:
+        indexes = [models.Index(fields=['category','is_available'],name='menu_category_avail_idx')]
     def save(self,*args,**kwargs):
         if self.image and not getattr(self.image,'_committed',True):
             try:

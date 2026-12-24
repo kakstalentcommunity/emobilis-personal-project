@@ -4,7 +4,8 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from django.http import JsonResponse
 from django.conf import settings
-from django.db import transaction
+from django.db import transaction, IntegrityError
+from django.db.models import Q
 from django.views.decorators.csrf import csrf_exempt
 from decimal import Decimal, InvalidOperation
 import logging
@@ -23,6 +24,7 @@ from .models import Payment, CustomerFeedback
 from accounts.models import Restaurant
 from accounts.models import Customer
 from .daraja import DarajaError, start_stk_push
+from uuid import UUID
 
 logger=logging.getLogger(__name__)
 
@@ -31,7 +33,7 @@ def _order_dict(order): return {'id':order.id,'status':order.status,'note':order
 
 @ensure_csrf_cookie
 def diner(request,qr_code):
-    table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
+    table=get_object_or_404(DiningTable,qr_code=qr_code)
     with transaction.atomic():
         table=DiningTable.objects.select_for_update().get(pk=table.pk)
         session=TableSession.objects.filter(table=table,status__in=['open','awaiting_payment']).order_by('-opened_at','-pk').first()
@@ -43,7 +45,7 @@ def diner(request,qr_code):
 
 @require_GET
 def table_orders(request,qr_code):
-    table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
+    table=get_object_or_404(DiningTable,qr_code=qr_code)
     session=TableSession.objects.filter(table=table,status__in=['open','awaiting_payment']).order_by('-opened_at').first()
     if session is None: session=TableSession.objects.filter(table=table,status='closed').order_by('-opened_at').first()
     if not session:return json_ok({'orders':[],'total':'0.00','wait_minutes':0,'session_status':'closed'})
@@ -51,7 +53,7 @@ def table_orders(request,qr_code):
     payment=session.payments.order_by('-created_at').first()
     served=bool(orders) and all(order.status=='served' for order in orders)
     receipt_url=''
-    if session.status=='closed' and payment and payment.status=='paid' and served:
+    if session.status=='closed' and payment and payment.status=='paid' and (served or all(order.source=='till' for order in orders)):
         token=signing.dumps({'session_id':session.pk,'table':table.qr_code},salt='tabletap.receipt')
         receipt_url=reverse('orders:receipt',kwargs={'qr_code':table.qr_code,'token':token})
     return json_ok({'orders':[_order_dict(order) for order in orders],'total':str(session_total(session)),'wait_minutes':estimated_wait(session),'session_status':session.status,'payment_status':payment.status if payment else '', 'payment_message':payment.result_description if payment and payment.status in {'pending','failed'} else '', 'loyalty_points':session.customer.loyalty_points if session.customer_id else 0,'receipt_url':receipt_url})
@@ -61,12 +63,12 @@ def receipt(request,qr_code,token):
     try: payload=signing.loads(token,salt='tabletap.receipt')
     except signing.BadSignature: return HttpResponseForbidden('This receipt link is invalid.')
     if payload.get('table')!=qr_code:return HttpResponseForbidden('This receipt link is invalid.')
-    table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
+    table=get_object_or_404(DiningTable,qr_code=qr_code)
     session=get_object_or_404(TableSession,pk=payload.get('session_id'),table=table,status='closed')
     payment=session.payments.filter(status='paid').order_by('-created_at').first()
     orders=list(session.orders.exclude(status='cancelled').prefetch_related('items__menu_item').order_by('created_at'))
-    if not payment or not orders or any(order.status!='served' for order in orders):return HttpResponseForbidden('The receipt is available after payment and service are complete.')
-    return render(request,'orders/receipt.html',{'restaurant':table.restaurant,'diner_restaurant':table.restaurant,'table':table,'session':session,'payment':payment,'orders':orders,'total':session_total(session),'receipt_number':payment.mpesa_receipt or f'TT-{payment.pk:08d}'})
+    if not payment or not orders or (any(order.status!='served' for order in orders) and not all(order.source=='till' for order in orders)):return HttpResponseForbidden('The receipt is available after payment and service are complete.')
+    return render(request,'orders/receipt.html',{'restaurant':table.restaurant,'diner_restaurant':table.restaurant,'table':table,'session':session,'service_mode':session.service_mode,'payment':payment,'orders':orders,'total':session_total(session),'receipt_number':payment.mpesa_receipt or f'TT-{payment.pk:08d}'})
 
 @require_POST
 def create_order(request,qr_code):
@@ -121,7 +123,11 @@ def request_bill(request,qr_code):
 
 @require_POST
 def start_mpesa_payment(request,qr_code):
-    table=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True)
+    table=get_object_or_404(DiningTable,qr_code=qr_code)
+    if not table.is_active:
+        profile=getattr(request.user,'staffprofile',None) if request.user.is_authenticated else None
+        if not profile or profile.role not in {'owner','waiter'} or profile.restaurant_id!=table.restaurant_id:
+            return HttpResponseForbidden('This payment link is for restaurant staff only.')
     payment=None
     try:
         data=json_body(request);phone=re.sub(r'[^0-9]','',str(data.get('phone','')))
@@ -186,11 +192,93 @@ def kitchen_page(request):return render(request,'orders/kitchen.html')
 @role_required('waiter','owner')
 def waiter_page(request):return render(request,'orders/waiter.html')
 
+@role_required('waiter','owner')
+def till_page(request):return render(request,'orders/till.html')
+
+@require_GET
+@role_required('waiter','owner',api=True)
+def till_catalog(request):
+    restaurant=request.user.staffprofile.restaurant
+    categories=restaurant.categories.filter(items__is_available=True).distinct().order_by('sort_order','name')
+    items=__import__('menu.models',fromlist=['MenuItem']).MenuItem.objects.filter(category__in=categories,is_available=True).select_related('category').order_by('category__sort_order','name')
+    menu=[{'id':item.pk,'name':item.name,'price':str(item.price),'category':item.category.name,'available':item.stock_quantity is None or item.stock_quantity>0,'stock_quantity':item.stock_quantity} for item in items]
+    tables=[{'id':table.id,'number':table.number,'label':f'Table {table.number}'} for table in restaurant.tables.filter(is_active=True).order_by('number')]
+    return json_ok({'restaurant':restaurant.slug,'name':restaurant.name,'menu':menu,'tables':tables})
+
+@require_GET
+@role_required('waiter','owner',api=True)
+def till_session_status(request,pk):
+    session=get_object_or_404(scoped(TableSession.objects.select_related('table'),request.user,'table__restaurant'),pk=pk)
+    payment=session.payments.order_by('-created_at').first()
+    receipt_url=''
+    orders=list(session.orders.exclude(status='cancelled'))
+    if payment and payment.status=='paid' and orders and all(order.source=='till' for order in orders):
+        token=signing.dumps({'session_id':session.pk,'table':session.table.qr_code},salt='tabletap.receipt')
+        receipt_url=reverse('orders:receipt',kwargs={'qr_code':session.table.qr_code,'token':token})
+    return json_ok({'session_id':session.pk,'session_status':session.status,'payment_status':payment.status if payment else '', 'payment_message':payment.result_description if payment else '', 'receipt_url':receipt_url})
+
+@require_POST
+@role_required('waiter','owner',api=True)
+def create_till_order(request):
+    restaurant=request.user.staffprofile.restaurant
+    try:
+        data=json_body(request)
+        try:client_order_id=UUID(str(data.get('client_order_id','')))
+        except (ValueError,TypeError,AttributeError):raise ValueError('A valid order ID is required for safe till sync.')
+        existing=Order.objects.filter(client_order_id=client_order_id,session__table__restaurant=restaurant).first()
+        if existing:
+            session=existing.session
+            payment=session.payments.order_by('-created_at').first()
+            receipt_url=''
+            if payment and payment.status=='paid':
+                token=signing.dumps({'session_id':session.pk,'table':session.table.qr_code},salt='tabletap.receipt')
+                receipt_url=reverse('orders:receipt',kwargs={'qr_code':session.table.qr_code,'token':token})
+            return json_ok({'order':_order_dict(existing),'session_id':session.pk,'session_status':session.status,'total':str(session_total(session)),'duplicate':True,'qr_code':session.table.qr_code,'payment_method':data.get('payment_method','cash'),'payment_status':payment.status if payment else '', 'receipt_url':receipt_url})
+        mode=data.get('service_mode','dine_in')
+        if mode not in {'dine_in','takeaway'}:raise ValueError('Choose dine in or takeaway.')
+        with transaction.atomic():
+            if mode=='takeaway':
+                table=restaurant.tables.filter(number=0,is_active=False).first()
+                if table is None:
+                    try:table=DiningTable.objects.create(restaurant=restaurant,number=0,is_active=False)
+                    except IntegrityError:
+                        table=DiningTable.objects.get(restaurant=restaurant,number=0)
+            else:
+                try:table=DiningTable.objects.get(pk=int(data.get('table_id')),restaurant=restaurant,is_active=True)
+                except (DiningTable.DoesNotExist,ValueError,TypeError):raise ValueError('Choose an active table for this dine-in order.')
+            table=DiningTable.objects.select_for_update().get(pk=table.pk)
+            existing=Order.objects.filter(client_order_id=client_order_id,session__table__restaurant=restaurant).first()
+            if existing:
+                session=existing.session
+                payment=session.payments.order_by('-created_at').first()
+                receipt_url=''
+                if payment and payment.status=='paid':
+                    token=signing.dumps({'session_id':session.pk,'table':session.table.qr_code},salt='tabletap.receipt')
+                    receipt_url=reverse('orders:receipt',kwargs={'qr_code':session.table.qr_code,'token':token})
+                return json_ok({'order':_order_dict(existing),'session_id':session.pk,'session_status':session.status,'total':str(session_total(session)),'duplicate':True,'qr_code':session.table.qr_code,'payment_method':data.get('payment_method','cash'),'payment_status':payment.status if payment else '', 'receipt_url':receipt_url})
+            session=TableSession.objects.select_for_update().filter(table=table,status='open').order_by('-opened_at','-pk').first()
+            if session is None:session=TableSession.objects.create(table=table,service_mode=mode)
+            if session.service_mode!=mode:raise ValueError('This table already has an open order in a different service mode.')
+            if session.orders.exclude(source='till').exists():raise ValueError('This table already has a QR order open. Close that bill before starting a separate till sale.')
+            order=place_order(session,data.get('items'),data.get('note',''))
+            order.source='till';order.client_order_id=client_order_id;order.save(update_fields=['source','client_order_id'])
+            method=data.get('payment_method','cash')
+            if method=='cash':
+                payment=close_session(session,'cash')
+                receipt_token=signing.dumps({'session_id':session.pk,'table':table.qr_code},salt='tabletap.receipt')
+                receipt_url=reverse('orders:receipt',kwargs={'qr_code':table.qr_code,'token':receipt_token})
+            elif method=='mpesa':
+                session.status='awaiting_payment';session.save(update_fields=['status'])
+                receipt_url=''
+            else:raise ValueError('Choose cash or M-Pesa as the payment method.')
+        return json_ok({'order':_order_dict(order),'session_id':session.pk,'session_status':session.status,'total':str(session_total(session)),'payment_method':method,'payment_status':'paid' if method=='cash' else '', 'receipt_url':receipt_url,'qr_code':table.qr_code},201)
+    except ValueError as error:return json_error(error)
+
 @require_GET
 @role_required('kitchen','owner',api=True)
 def kitchen_orders(request):
     orders=scoped(Order.objects.filter(status__in=['received','preparing','ready']),request.user,'session__table__restaurant').select_related('session__table').prefetch_related('items__menu_item').order_by('created_at')
-    return json_ok({'orders':[dict(_order_dict(o),table_number=o.session.table.number) for o in orders]})
+    return json_ok({'orders':[dict(_order_dict(o),table_number=o.session.table.number,table_label='Takeaway' if o.session.service_mode=='takeaway' else f'Table {o.session.table.number}') for o in orders]})
 
 @require_POST
 @role_required('waiter','owner',api=True)
@@ -209,11 +297,13 @@ def update_status(request,pk):
 @role_required('waiter','owner',api=True)
 def waiter_tables(request):
     tables=[]
-    for table in scoped(DiningTable.objects.filter(is_active=True),request.user).order_by('number'):
+    restaurant=request.user.staffprofile.restaurant
+    candidates=restaurant.tables.filter(Q(is_active=True)|Q(number=0,sessions__status__in=['open','awaiting_payment'])|Q(number=0,sessions__status='closed',sessions__orders__status__in=['received','preparing','ready'])).distinct().order_by('number')
+    for table in candidates:
         session=table.sessions.filter(status__in=['open','awaiting_payment']).order_by('-opened_at').first()
         if session is None:
             session=table.sessions.filter(status='closed',orders__status__in=['received','preparing','ready']).distinct().order_by('-opened_at').first()
-        if session:tables.append({'id':table.id,'number':table.number,'session_id':session.id,'session_status':session.status,'total':str(session_total(session)),'ready':session.orders.filter(status='ready').exists(),'orders':[_order_dict(o) for o in session.orders.exclude(status='cancelled').order_by('-created_at')]})
+        if session:tables.append({'id':table.id,'number':table.number,'label':'Takeaway' if session.service_mode=='takeaway' else f'Table {table.number}','service_mode':session.service_mode,'session_id':session.id,'session_status':session.status,'total':str(session_total(session)),'ready':session.orders.filter(status='ready').exists(),'orders':[_order_dict(o) for o in session.orders.exclude(status='cancelled').order_by('-created_at')]})
     return json_ok({'tables':tables})
 
 @require_POST

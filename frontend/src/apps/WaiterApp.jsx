@@ -10,7 +10,7 @@ function TableCard({table,refresh}){
   const [method,setMethod]=useState('cash');
   async function move(id,status){await api(`/api/orders/${id}/status/`,{method:'POST',body:JSON.stringify({status})});refresh();}
   async function close(){await api(`/api/sessions/${table.session_id}/close/`,{method:'POST',body:JSON.stringify({method})});refresh();}
-  return <article className="table-card"><div className="row-between"><h2>Table {table.number}</h2><StatusBadge status={table.session_status}/></div><p>Total: <strong>KSh {table.total}</strong></p>
+  return <article className="table-card"><div className="row-between"><h2>{table.label||`Table ${table.number}`}</h2><StatusBadge status={table.session_status}/></div><p>Total: <strong>KSh {table.total}</strong></p>
     {table.orders.map(order=><div key={order.id} className="order-card"><div className="row-between"><h3>Order #{order.id}</h3><span><StatusBadge status={order.status}/> <OrderClock createdAt={order.created_at}/></span></div><ul>{order.items.map((item,i)=><li key={i}>{item.quantity} × {item.name}</li>)}</ul>
       {order.status==='received'&&<button className="button" onClick={()=>move(order.id,'preparing')}>Send to kitchen</button>}
       {order.status==='preparing'&&<button className="button" onClick={()=>move(order.id,'ready')}>Ready for pickup</button>}

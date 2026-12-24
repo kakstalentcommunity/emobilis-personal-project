@@ -3,6 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.shortcuts import get_object_or_404, redirect, render
 from accounts.decorators import role_required
 from accounts.tenancy import restaurant_for
+from django.views.decorators.cache import cache_page
 from .forms import CategoryForm, MenuItemForm
 from .models import Category, MenuItem
 
@@ -58,6 +59,7 @@ def toggle_item(request,pk):
     return redirect('menu:manage')
 
 from django.http import JsonResponse
+@cache_page(15)
 def menu_json(request,qr_code):
     from tables.models import DiningTable
     restaurant=get_object_or_404(DiningTable,qr_code=qr_code,is_active=True).restaurant

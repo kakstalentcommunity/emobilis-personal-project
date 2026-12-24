@@ -1,0 +1,28 @@
+{
+  "id": "/",
+  "name": "TableTap Restaurant POS & Ordering",
+  "short_name": "TableTap",
+  "description": "Restaurant ordering, staff till, and table service from TableTap.",
+  "lang": "en-KE",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#10291f",
+  "theme_color": "#0e3828",
+  "categories": ["food", "business"],
+  "icons": [
+    {
+      "src": "/static/images/tabletap-holiday-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/images/tabletap-holiday-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
